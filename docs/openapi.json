@@ -2,10 +2,30 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Pronóstico mensual de precios de mercados SIPA",
-    "version": "2.2.0",
-    "description": "Servicio Flask de pronóstico mensual de precios de mercados SIPA. Cada consulta selecciona un estimador local por mercado, producto, algoritmo, variante y mes de corte. El catálogo de productos se obtiene de dom_market_prices. El mes objetivo sigue al corte del modelo. El entrenamiento se ejecuta por separado."
+    "version": "2.2.1",
+    "description": "Pronóstico mensual en USD/kg. El mes objetivo sigue al corte del modelo. Cada consulta requiere una serie y un modelo disponible para ese corte, aunque la fecha figure en el calendario del dashboard. El catálogo lista los nombres canónicos de productos. El cliente puede elegir random_forest o xgboost y, al omitir algorithm, se usa random_forest. El entrenamiento y la comparación de métodos por serie se ejecutan por separado."
   },
+  "servers": [
+    {"url": "https://enso-g3-enso-data-clean.onrender.com", "description": "Servicio en Render"},
+    {"url": "http://127.0.0.1:5000", "description": "Flask local"}
+  ],
   "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "health",
+        "summary": "Consultar si Flask responde",
+        "description": "Comprueba el proceso HTTP. La disponibilidad de datos y modelos se verifica al consultarlos.",
+        "responses": {
+          "200": {
+            "description": "Servicio activo.",
+            "content": {"application/json": {"schema": {
+              "type": "object", "required": ["status"], "additionalProperties": false,
+              "properties": {"status": {"const": "ok"}}
+            }, "example": {"status": "ok"}}}
+          }
+        }
+      }
+    },
     "/api/v1/products": {
       "get": {
         "operationId": "listProducts",
@@ -16,7 +36,14 @@
             "description": "Catálogo ordenado, sin nombres repetidos.",
             "content": {"application/json": {"schema": {
               "type": "object", "required": ["products"],
-              "properties": {"products": {"type": "array", "items": {"type": "string"}}}
+              "properties": {"products": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}}
+            }}}
+          },
+          "503": {
+            "description": "Catálogo temporalmente inaccesible.",
+            "content": {"application/json": {"schema": {
+              "type": "object", "required": ["code", "message"], "additionalProperties": false,
+              "properties": {"code": {"const": "data_unavailable"}, "message": {"type": "string"}}
             }}}
           }
         }
@@ -308,7 +335,7 @@
             }
           },
           "503": {
-            "description": "Artefacto registrado para el corte pero temporalmente inaccesible.",
+            "description": "Modelo o base de precios temporalmente inaccesible.",
             "content": {
               "application/json": {
                 "schema": {
@@ -322,7 +349,8 @@
                     "code": {
                       "type": "string",
                       "enum": [
-                        "model_unavailable"
+                        "model_unavailable",
+                        "data_unavailable"
                       ]
                     },
                     "message": {

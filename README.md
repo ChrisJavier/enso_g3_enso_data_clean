@@ -207,7 +207,7 @@ enso-shared predict
 
 ### Contrato de la API de predicción
 
-El [contrato OpenAPI del servicio Flask](docs/openapi.json) incluye el catálogo y tres operaciones de predicción.
+El [contrato OpenAPI del servicio Flask](docs/openapi.json) incluye la comprobación de estado, el catálogo y tres operaciones de predicción.
 
 | Método y ruta | Selección de variante |
 |---|---|

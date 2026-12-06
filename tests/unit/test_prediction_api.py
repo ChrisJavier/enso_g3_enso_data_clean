@@ -13,6 +13,22 @@ from enso_g3_enso_data_clean.domain.forecasting import month_end, month_position
 
 @unittest.skipUnless(all(find_spec(p) for p in ("flask", "sklearn", "xgboost")), "Requiere api")
 class PredictionApiTests(unittest.TestCase):
+    def test_documented_operations_match_flask_and_catalog_outage(self):
+        from unittest.mock import patch
+        from enso_prediction_service.api import create_app
+
+        paths = json.loads(Path("docs/openapi.json").read_text(encoding="utf-8"))["paths"]
+        app = create_app()
+        actual = {(rule.rule, method.lower()) for rule in app.url_map.iter_rules()
+                  if rule.endpoint != "static" for method in rule.methods - {"HEAD", "OPTIONS"}}
+        self.assertEqual(actual, {(path, method) for path, operations in paths.items() for method in operations})
+        client = app.test_client()
+        self.assertEqual(client.get("/healthz").json, {"status": "ok"})
+        with patch("enso_prediction_service.prediction_registry.SQLiteForecastData.products",
+                   side_effect=sqlite3.OperationalError("test")), self.assertLogs(app.logger, "ERROR"):
+            response = client.get("/api/v1/products")
+        self.assertEqual((response.status_code, response.json["code"]), (503, "data_unavailable"))
+
     def test_routing_uses_independently_fitted_models_at_the_requested_cutoff(self):
         from enso_prediction_service.api import create_app
         from enso_prediction_service.prediction_registry import PredictionRegistry

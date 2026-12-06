@@ -1,6 +1,7 @@
 """Adaptador HTTP de la API de predicción."""
 
 import json
+import sqlite3
 
 from flask import Flask, request
 from werkzeug.exceptions import BadRequest
@@ -24,6 +25,11 @@ def create_app(config_path="config/modeling.ini"):
     @app.errorhandler(RequestError)
     def invalid(error):
         return {"code": error.code, "message": str(error)}, error.status
+
+    @app.errorhandler(sqlite3.Error)
+    def database_unavailable(error):
+        app.logger.exception("Error al consultar la base de predicciones.")
+        return {"code": "data_unavailable", "message": "No se pudo consultar la base de datos."}, 503
 
     def query(climate):
         if any(len(values) != 1 for _, values in request.args.lists()):
