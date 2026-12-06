@@ -44,8 +44,9 @@ decisiones se incorporan en el dominio y los casos de uso cuando se definan.
 
 - Mantener `data/raw/` inmutable; cada ejecución debe producir salidas en
   `interim/` o `processed/`.
-- No guardar datos reales, credenciales ni archivos locales de configuración en
-  Git. Los directorios de datos solo conservan marcadores `.gitkeep`.
+- Los datos de ejecución, las credenciales y la configuración local quedan
+  fuera de Git. El catálogo público del INEC se fija como insumo de referencia
+  en `config/reference/`.
 - Escribir pruebas unitarias para las reglas y casos de uso, e integración para
   los adaptadores. Usar datos pequeños y sintéticos en las pruebas.
 
@@ -94,6 +95,10 @@ El flujo **Publicar base SQLite** se ejecuta al actualizar el pipeline en
 `main` o manualmente desde **Actions → Publicar base SQLite → Run workflow**.
 Reconstruye la base con las fuentes configuradas, valida las tablas y sus
 referencias, y publica el archivo SQLite con su suma SHA-256.
+
+El paso geográfico usa una copia del [Clasificador Geográfico Estadístico 2025
+del INEC](https://anda.inec.gob.ec/anda5/index.php/catalog/1314/download/27787).
+La ruta y la suma SHA-256 de esa edición están en `config/inec_geography.ini`.
 
 - [Descargar la última base SQLite](https://github.com/ChrisJavier/enso_g3_enso_data_clean/releases/latest/download/fp_pg3_medallon.sqlite)
 - [Descargar la suma SHA-256](https://github.com/ChrisJavier/enso_g3_enso_data_clean/releases/latest/download/fp_pg3_medallon.sqlite.sha256)

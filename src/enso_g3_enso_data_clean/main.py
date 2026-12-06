@@ -141,7 +141,14 @@ def populate_inec_geography(database: Path) -> None:
     settings = read_inec_geography_config()["inec_geography"]
     archive = Path(settings["archive"])
     catalog_year = settings.getint("catalog_year")
-    download_geography_catalog(settings["url"], archive, settings["workbook"])
+    snapshot = settings.get("snapshot", "").strip()
+    download_geography_catalog(
+        settings["url"],
+        archive,
+        settings["workbook"],
+        snapshot=Path(snapshot) if snapshot else None,
+        expected_sha256=settings.get("sha256"),
+    )
     raw_file = read_geography_catalog(
         archive, settings["workbook"], settings.getint("header_row")
     )

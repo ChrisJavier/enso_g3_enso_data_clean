@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from shutil import copyfileobj
+from shutil import copyfile, copyfileobj
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 from zipfile import ZipFile
@@ -17,17 +17,34 @@ from enso_g3_enso_data_clean.application.raw import RawFile, RawRecord
 GEOGRAPHY_SHEETS = ("PROVINCIAS", "CANTONES", "PARROQUIAS")
 
 
-def download_geography_catalog(url: str, archive: Path, workbook_name: str) -> None:
+def _validate_catalog(path: Path, workbook_name: str, expected_sha256: str | None) -> None:
+    if expected_sha256 and sha256(path.read_bytes()).hexdigest() != expected_sha256:
+        raise ValueError(f"El SHA-256 del catálogo INEC no coincide: {path}.")
+    with ZipFile(path) as package:
+        package.getinfo(workbook_name)
+
+
+def download_geography_catalog(
+    url: str,
+    archive: Path,
+    workbook_name: str,
+    *,
+    snapshot: Path | None = None,
+    expected_sha256: str | None = None,
+) -> None:
     if archive.is_file():
+        _validate_catalog(archive, workbook_name, expected_sha256)
         return
     archive.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=archive.parent, delete=False) as output:
         staging = Path(output.name)
     try:
-        with urlopen(url, timeout=30) as response, staging.open("wb") as output:
-            copyfileobj(response, output)
-        with ZipFile(staging) as package:
-            package.getinfo(workbook_name)
+        if snapshot is not None:
+            copyfile(snapshot, staging)
+        else:
+            with urlopen(url, timeout=30) as response, staging.open("wb") as output:
+                copyfileobj(response, output)
+        _validate_catalog(staging, workbook_name, expected_sha256)
         staging.replace(archive)
     finally:
         staging.unlink(missing_ok=True)
