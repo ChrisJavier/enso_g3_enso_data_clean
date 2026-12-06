@@ -87,6 +87,71 @@ También se puede ejecutar como módulo:
 python -m enso_g3_enso_data_clean.main
 ```
 
+## Modelado de precios
+
+El flujo de datos se ejecuta con `enso-clean` y publica la base de Oro.
+`enso-model` consume esa base en modo de solo lectura, incluida una copia
+descargada de GitHub Releases mediante `--database`.
+
+- `domain/forecasting.py` define la identidad de una serie comercial, el corte
+  del pronóstico y los dos modelos de referencia.
+- `application/ports/forecasting.py` define los contratos para datos y modelos.
+- `application/use_cases/modeling/training/` entrena cada regresor en su corte.
+- `application/use_cases/modeling/evaluation/` prueba los modelos sobre los
+  mismos meses y calcula sus métricas.
+- `domain/forecast_features.py` construye rezagos, medias móviles, estacionalidad
+  y variables climáticas disponibles al cierre del corte.
+- `infrastructure/modeling/sqlite.py` lee Oro en modo de solo lectura y
+  `infrastructure/modeling/creation/` crea referencias y regresores.
+  `interfaces/modeling.py` conecta esos componentes con `config/modeling.ini`.
+
+En `config/modeling.ini`, `[profiles]` indica qué modelos ejecuta cada perfil.
+Cada sección `[model:<nombre>]` define el algoritmo y, para Random Forest y
+XGBoost, su propia semilla y cantidad de árboles.
+
+Las reglas de tratamiento de datos del modelo se organizan en
+`domain/modeling/preprocessing/`: `profiling/` para diagnóstico,
+`cleaning/` para limpieza y faltantes, y `outliers/` para valores atípicos.
+
+Para diagnosticar la base de Oro con pandas:
+
+```cmd
+python -m pip install -e ".[analysis]"
+enso-profile
+```
+
+El diagnóstico reúne precios, tiempo, provincia, cantón y el índice de
+`config/enso.ini` en un DataFrame con una fila por precio. La dimensión de
+parroquias se resume por cantón. El comando muestra cobertura, nulos,
+duplicados y distribución de precios en JSON.
+
+La versión del anteproyecto del Grupo 3 plantea Random Forest y XGBoost para
+precios mayoristas de papa, arroz, pimiento y limón. El objetivo es el precio
+publicado en USD/kg. El piloto configura papa Superchola en Quito y Guayaquil,
+quintal de 100 libras, con horizonte de un mes y hasta 24 meses de prueba.
+Las demás series pueden declararse en `config/modeling.ini` por mercado,
+producto y presentación.
+
+El backtest reporta MAE, RMSE y MASE. La escala del MASE se calcula con
+diferencias estacionales de 12 meses conocidas en cada corte. Los cortes se
+hacen al cerrar el mes de origen y los precios se consideran observados en
+su mes. La comparación con y sin ENSO usa los mismos registros de
+entrenamiento y los mismos cortes de evaluación.
+
+```cmd
+python -m pip install -e ".[modeling]"
+enso-model --profile baseline
+enso-model --profile without-enso --series quito
+enso-model --profile paired
+```
+
+La salida JSON incluye los pronósticos por período y las métricas por modelo.
+El perfil `paired` necesita observaciones versionadas de Niño 1+2 y Niño 3.4
+con fechas de disponibilidad. Solo usa observaciones cuya ventana terminó y
+que se publicaron antes del corte o ese mismo día. Ante la falta de cobertura
+reporta los cortes omitidos. La base actual contiene RONI y aún requiere cargar
+los dos índices mensuales del anteproyecto.
+
 # Ejecucion
 
 ## Base SQLite en GitHub Releases
@@ -114,3 +179,29 @@ set "PYTHON_SIPA=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 
 "%PYTHON_SIPA%" -m pip install -e .
 "%PYTHON_SIPA%" -m enso_g3_enso_data_clean.main
+
+### Limpieza de la tabla analítica
+
+Desde la raíz del proyecto, instala el extra de análisis y ejecuta la limpieza.
+
+```cmd
+python -m pip install -e ".[analysis]"
+enso-clean-prices
+```
+
+La ejecución lee Oro y escribe `market_prices.csv` y `quality.json` en
+`data/modeling/cleaning/`. Puedes cambiar el destino con `--output-dir`.
+Los códigos geográficos del CSV se deben leer como texto para conservar los ceros iniciales.
+El informe cuenta celdas por columna, muestra los totales y registra el ID, el
+patrón y el número de observaciones de apoyo para cada imputación.
+
+La geografía se completa cuando al menos dos observaciones de la misma fuente,
+tipo y nombre de mercado coinciden en una única ubicación completa y compatible.
+Los campos de calendario y ENSO se contrastan por periodo, las parroquias por
+catálogo y cantón, la presentación por mercado y producto, y los precios por
+serie y mes exactos. Los identificadores y los nombres que carecen de una clave
+fiable se revisan y conservan como faltantes si corresponde. La precisión y la
+cobertura geográficas se calculan reservando el último 20 % de los meses con
+geografía conocida. El CSV es un resultado exploratorio que usa el histórico
+completo. Para evaluar pronósticos, los patrones se deben ajustar dentro de
+cada corte de entrenamiento.

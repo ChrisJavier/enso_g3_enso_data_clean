@@ -16,7 +16,7 @@ from enso_g3_enso_data_clean.domain.market_price_dimensions import (
     MarketPriceDimensions,
     MarketPriceFact,
 )
-from enso_g3_enso_data_clean.domain.market_prices import MarketPrice, normalize_prefix
+from enso_g3_enso_data_clean.domain.market_prices import PRODUCT_ALIASES, MarketPrice, normalize_prefix
 
 PRICE_COLUMNS = tuple(field.name for field in fields(MarketPriceFact))
 PRICE_VALUES = attrgetter(*PRICE_COLUMNS)
@@ -176,6 +176,11 @@ def insert_market_prices(
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("BEGIN IMMEDIATE")
         _migrate_market_prices_schema(connection, dimensions)
+        # Conserva los IDs al actualizar nombres de cargas anteriores.
+        connection.executemany(
+            "UPDATE dom_market_prices SET prod_name = ? WHERE prefix = ? AND prod_name = ?",
+            ((canonical, prefix, alias) for alias, canonical in PRODUCT_ALIASES.items()),
+        )
         existing = Counter(
             connection.execute(
                 f"SELECT {COLUMNS_SQL} FROM dom_market_prices WHERE prefix = ?",

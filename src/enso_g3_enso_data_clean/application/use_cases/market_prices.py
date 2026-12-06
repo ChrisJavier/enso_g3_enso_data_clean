@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from enso_g3_enso_data_clean.domain.market_prices import (
+    PRODUCT_ALIASES,
     UPPERCASE_FIELDS,
     MarketPrice,
     is_missing,
@@ -58,6 +59,7 @@ def normalize_market_prices(
             field: normalize_text(values[field], uppercase=field in UPPERCASE_FIELDS)
             for field in TEXT_FIELDS
         }
+        texts["prod_name"] = PRODUCT_ALIASES.get(texts["prod_name"], texts["prod_name"])
 
         # 4. Convierte cantidades y precios a números finitos con hasta tres decimales.
         numbers = {field: normalize_decimal(values[field]) for field in NUMERIC_FIELDS}

@@ -10,8 +10,15 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["openpyxl>=3.1,<4"]
 
+[project.optional-dependencies]
+modeling = ["scikit-learn>=1.5,<2", "xgboost>=2.1,<4"]
+analysis = ["pandas>=2.2,<4"]
+
 [project.scripts]
 enso-clean = "enso_g3_enso_data_clean.main:main"
+enso-model = "enso_g3_enso_data_clean.interfaces.modeling:main"
+enso-clean-prices = "enso_g3_enso_data_clean.interfaces.clean_data:main"
+enso-profile = "enso_g3_enso_data_clean.interfaces.profile_data:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

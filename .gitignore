@@ -28,3 +28,4 @@ dist/
 /data/db/fp_pg3_medallon.sqlite-*
 /data/raw/src/inec/cge_2025.zip
 /data/raw/src/noaa/roni.txt
+/data/modeling/cleaning/
