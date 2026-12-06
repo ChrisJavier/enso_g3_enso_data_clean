@@ -4,14 +4,16 @@ import argparse
 import pickle
 from configparser import ConfigParser
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 from uuid import uuid4
 
 from enso_g3_enso_data_clean.application.use_cases.modeling.training.shared_market import observed_prices
 from enso_g3_enso_data_clean.application.use_cases.modeling.training.tabular_forecast import PredictionModel
 from enso_g3_enso_data_clean.domain.forecast_features import FeatureSettings
 from enso_g3_enso_data_clean.domain.forecasting import (
-    EnsoSeries, ForecastContext, MarketSeries, month_position, time_id,
+    EnsoSeries, ForecastContext, month_position, time_id,
 )
 from enso_g3_enso_data_clean.infrastructure.modeling.artifacts import save_artifact
 from enso_g3_enso_data_clean.infrastructure.modeling.creation.factory import (
@@ -28,16 +30,13 @@ class PredictionRegistry:
         self.config = config
         self.root = Path(config["pilot"]["artifact_dir"]) / "api"
         self.data = SQLiteForecastData(Path(config["sqlite"]["path"]))
-        s = config["shared"]
-        self.series = {}
-        for value in config["shared_markets"].values():
-            canton, market = (part.strip() for part in value.split(",", 1))
-            series = MarketSeries(s["prefix"], s["market_type"], market, canton, s["product"],
-                                  s["packaging"], s.getfloat("quantity"), s["unit"])
-            self.series[canton, series.product] = series
+        self.series_at = lru_cache(maxsize=4)(self.data.prediction_series)
 
     def path(self, series, algorithm, variant, origin):
-        return (self.root / algorithm / variant / series.canton_code / series.product
+        product_dir = quote(series.product, safe=" ()-")
+        if product_dir.endswith("."):
+            product_dir = product_dir.replace(".", "%2E")
+        return (self.root / algorithm / variant / series.canton_code / product_dir
                 / f"{time_id(origin)}.pkl")
 
     def load(self, series, algorithm, variant, origin):
@@ -55,11 +54,10 @@ class PredictionRegistry:
         selectors = [EnsoSeries(s["source"], s["index_name"], s["region"], s["version"] or None)
                      for s in (config["enso:nino12"], config["enso:nino34"])]
         climate = tuple(obs for selector in selectors for obs in self.data.enso(selector))
-        definitions = [ModelDefinition(name, name, config.getint(f"model:{name}", "seed"),
-                                       config.getint(f"model:{name}", "trees"))
+        definitions = [ModelDefinition.from_config(config, name)
                        for name in ("random_forest", "xgboost")]
         origin = target - 1
-        for series in self.series.values():
+        for series in self.series_at(time_id(origin)).values():
             rows = [(p, v) for p, v in self.data.prices(series)
                     if month_position(p) <= origin and v is not None and v > 0]
             history = observed_prices(rows) if rows else {}
@@ -72,13 +70,13 @@ class PredictionRegistry:
                     algorithm = model.name.removesuffix("_con_enso").removesuffix("_sin_enso")
                     estimator = model.fit(context)
                     if estimator is None:
-                        print(series.canton_code, algorithm, variant, "historial insuficiente")
+                        print(series.canton_code, series.product, algorithm, variant, "historial insuficiente")
                         continue
                     snapshot = PredictionModel(uuid4().hex, series, algorithm, indices,
                                                ForecastContext(target, origin, history, ()),
                                                settings, estimator)
                     save_artifact(self.path(series, algorithm, variant, origin), snapshot)
-                    print(series.canton_code, algorithm, variant, "guardado")
+                    print(series.canton_code, series.product, algorithm, variant, "guardado")
 
 
 def main():

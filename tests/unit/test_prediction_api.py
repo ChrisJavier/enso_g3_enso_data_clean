@@ -23,8 +23,6 @@ class PredictionApiTests(unittest.TestCase):
             cfg.read("config/modeling.ini", encoding="utf-8")
             cfg["sqlite"]["path"] = str(root / "prices.sqlite")
             cfg["pilot"]["artifact_dir"] = str(root / "model")
-            cfg.remove_section("shared_markets")
-            cfg["shared_markets"] = {"Pichincha": "1701, QUITO MMQ-EP"}
             for name in ("random_forest", "xgboost"):
                 cfg[f"model:{name}"]["trees"] = "4"
             path = root / "config.ini"
@@ -41,13 +39,18 @@ class PredictionApiTests(unittest.TestCase):
                     db.execute("INSERT INTO dom_market_prices VALUES(?,?,?,?,?,?,?,?,?,?)",
                                (time_id(m), 1 + m % 5, "SIPA", "MAYORISTA", "QUITO MMQ-EP",
                                 "1701", "Papa superchola", "QUINTAL", 100, "LIBRA"))
+                    db.execute("INSERT INTO dom_market_prices VALUES(?,?,?,?,?,?,?,?,?,?)",
+                               (time_id(m), 7 + m % 5, "SIPA", "PROVINCIAL", "OTAVALO",
+                                "1004", "Col", "BULTO", 50, "LIBRA"))
                     for idx in ("NIÑO 1+2", "NIÑO 3.4"):
                         db.execute("INSERT INTO dom_dim_enso VALUES(?,?,?,?,?,?,?,?)",
                                    (time_id(m), m % 4, month_end(m).isoformat(),
                                     month_end(m + 1).isoformat(), "test", "NOAA CPC", idx, idx))
             db.close()
             with redirect_stdout(StringIO()):
-                PredictionRegistry(path).prepare(target)
+                registry = PredictionRegistry(path)
+                registry.prepare(target)
+                self.assertEqual(registry.series_at(time_id(target - 55)), {})
             client = create_app(path).test_client()
             query = dict(target_date="2026-11-15", province_code="17", canton_code="1701",
                          product="Papa superchola")
@@ -55,6 +58,11 @@ class PredictionApiTests(unittest.TestCase):
                                           nino_1_2_c=1, nino_3_4_c=2, available_on="2026-10-31")
                        for lag in (1, 2)}
             base = "/api/v1/predictions/"
+            self.assertEqual(client.get("/api/v1/products").json["products"], ["Col", "Papa superchola"])
+            other = client.get(base + "without-enso", query_string=dict(
+                query, product="Col", province_code="10", canton_code="1004"))
+            self.assertEqual(other.status_code, 200, other.json)
+            self.assertEqual(other.json["observed_price"], 7 + target % 5)
             for algorithm in ("random_forest", "xgboost"):
                 query["algorithm"] = algorithm
                 versions = set()
@@ -86,7 +94,7 @@ class PredictionApiTests(unittest.TestCase):
 
             # Simula un archivo truncado solo en el registro temporal.
             registry = PredictionRegistry(path)
-            series = registry.series["1701", "Papa superchola"]
+            series = registry.series_at(202610)["1701", "Papa superchola"]
             artifact = registry.path(series, "random_forest", "without_enso", target - 1)
             artifact.write_bytes(b"")
             failed = client.get(base+"without-enso", query_string=dict(query, algorithm="random_forest"))
@@ -95,7 +103,12 @@ class PredictionApiTests(unittest.TestCase):
     def test_invalid_requests_return_the_contract_error(self):
         from enso_prediction_service.api import create_app
 
-        client = create_app().test_client()
+        from unittest.mock import patch
+
+        catalog = patch("enso_prediction_service.prediction_registry.SQLiteForecastData.prediction_series",
+                        return_value={("1701", "Papa superchola"): object()})
+        with catalog:
+            client = create_app().test_client()
         base = "/api/v1/predictions"
         common = dict(target_date="2026-11-01", province_code="17", canton_code="1701",
                       product="Papa superchola")

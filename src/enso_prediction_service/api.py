@@ -17,6 +17,10 @@ def create_app(config_path="config/modeling.ini"):
     def health():
         return {"status": "ok"}
 
+    @app.get("/api/v1/products")
+    def products():
+        return {"products": registry.data.products()}
+
     @app.errorhandler(RequestError)
     def invalid(error):
         return {"code": error.code, "message": str(error)}, error.status

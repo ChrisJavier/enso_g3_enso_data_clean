@@ -12,23 +12,29 @@ venv/
 htmlcov/
 build/
 dist/
+*.log
 
 # Local configuration and secrets
 .env
 .env.*
 !.env.example
 
-# Libro original descargado por el pipeline
+# Descargas reproducibles del pipeline
 /data/raw/src/sipa/xls_sipa_price.xlsx
-/data/interim/sipa/*.csv
-/data/fp_pg3_medallon.sqlite
-/data/fp_pg3_medallon.sqlite-*
-/data/raw/interim/sipa/*.csv
-/data/db/fp_pg3_medallon.sqlite
-/data/db/fp_pg3_medallon.sqlite-*
 /data/raw/src/inec/cge_2025.zip
 /data/raw/src/noaa/roni.txt
+
+# Datos intermedios y bases SQLite locales
+/data/interim/
+/data/raw/interim/
+/data/*.sqlite
+/data/*.sqlite-*
+/data/db/*.sqlite
+/data/db/*.sqlite-*
+
+# Resultados reproducibles de limpieza, evaluación y entrenamiento
 /data/modeling/cleaning/
+/data/modeling/evaluation/
 /data/modeling/models/
-/model/*/*.pkl
+/model/**/*.pkl
 /model/api/

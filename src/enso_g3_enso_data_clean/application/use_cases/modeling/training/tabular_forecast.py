@@ -33,12 +33,32 @@ class PredictionModel:
 
 
 @dataclass(frozen=True)
+class PriceChangeRegressor:
+    """Estima la variación y aplica una corrección parcial al precio de origen."""
+
+    estimator: Regressor
+    origin_column: int
+    weight: float
+
+    def fit(self, features, targets):
+        changes = [target - row[self.origin_column] for row, target in zip(features, targets, strict=True)]
+        self.estimator.fit(features, changes)
+        return self
+
+    def predict(self, features):
+        changes = self.estimator.predict(features)
+        return [row[self.origin_column] + self.weight * float(change)
+                for row, change in zip(features, changes, strict=True)]
+
+
+@dataclass(frozen=True)
 class TabularForecaster:
     name: str
     build_regressor: Callable[[], Regressor]
     settings: FeatureSettings
     climate_indices: tuple[str, ...] = ()
     include_enso: bool = False
+    change_weight: float | None = None
 
     def forecast(self, context: ForecastContext) -> float | None:
         predictors = self._features(context, context.origin_month, context.target_month)
@@ -65,6 +85,8 @@ class TabularForecaster:
             return None
 
         regressor = self.build_regressor()
+        if self.change_weight is not None:
+            regressor = PriceChangeRegressor(regressor, self.settings.price_lags.index(0), self.change_weight)
         regressor.fit(training, labels)
         return regressor
 

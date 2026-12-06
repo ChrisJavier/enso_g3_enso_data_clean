@@ -6,11 +6,15 @@ separado. La base SQLite y los archivos de modelos conectan esos procesos.
 
 ## Publicar la API en Render
 
+Para el dashboard, `dom_dim_time` incluye los 240 meses posteriores al último mes con un precio observado. El horizonte se configura en `[calendar] forecast_years` de `config/sipa.ini` y avanza al cargar nuevos precios. Los modelos toman sus observaciones de `dom_market_prices` y mantienen su horizonte de pronóstico mensual.
+
+`GET /api/v1/products` lista todos los productos de la tabla Oro `dom_market_prices`. Usa el nombre devuelto en el parámetro `product` de predicción. El entrenamiento recorre las combinaciones de cantón y producto observadas. Si hay varios mercados o presentaciones, elige la serie con el precio positivo más reciente hasta el corte y, en caso de empate, la que cubra más meses. La respuesta indica el mercado seleccionado y expresa el precio en USD/kg. La disponibilidad depende del historial de cada serie y variante.
+
 1. Sube a GitHub la rama con `render.yaml`, `scripts/prepare_render.py`, la configuración y el código del servicio y de entrenamiento.
 2. En el panel de Render, selecciona **New → Blueprint**, conecta el repositorio, elige esa rama y aplica el Blueprint. El servicio `enso-predicciones` usa el plan gratuito.
 3. Cuando el despliegue indique **Live**, abre `/healthz` en la URL asignada. Debe responder `{"status":"ok"}`.
 
-En cada build, Render descarga la base de GitHub Releases, verifica su SHA-256 y entrena los modelos para el mes siguiente al último precio disponible entre las series configuradas. Antes de arrancar Gunicorn, el build exige una predicción válida. El log indica la fecha objetivo, el cantón y el producto que puedes consultar en `GET /api/v1/predictions/without-enso`. La variante con ENSO requiere historial climático suficiente. La API devuelve HTTP 409 cuando falta el modelo para el corte solicitado.
+En cada build, Render descarga la base de GitHub Releases, verifica su SHA-256 y entrena los modelos para el mes siguiente al último precio disponible entre los productos con cantón en Oro. Antes de arrancar Gunicorn, el build exige una predicción válida. El log indica la fecha objetivo, el cantón y el producto que puedes consultar en `GET /api/v1/predictions/without-enso`. La variante con ENSO requiere historial climático suficiente. La API devuelve HTTP 409 cuando falta el modelo para el corte solicitado.
 
 Para usar una nueva publicación de la base, inicia un nuevo despliegue después de que termine el flujo de GitHub Actions. Para fijar una publicación concreta, cambia `DATABASE_RELEASE_URL` en el Blueprint a la ruta `https://github.com/ChrisJavier/enso_g3_enso_data_clean/releases/download/<tag>`.
 
@@ -203,15 +207,16 @@ enso-shared predict
 
 ### Contrato de la API de predicción
 
-El [contrato OpenAPI del servicio Flask](docs/openapi.json) define tres operaciones.
+El [contrato OpenAPI del servicio Flask](docs/openapi.json) incluye el catálogo y tres operaciones de predicción.
 
 | Método y ruta | Selección de variante |
 |---|---|
+| `GET /api/v1/products` | Devuelve los productos de la base, sin parámetros. |
 | `GET /api/v1/predictions/without-enso` | Precios históricos del mercado. La ruta rechaza el parámetro `enso`. |
 | `GET /api/v1/predictions/with-enso` | Precios y clima. Requiere `enso` como objeto JSON codificado en la consulta. |
 | `POST /api/v1/predictions` | Selección por presencia de `enso` en el cuerpo JSON. |
 
-Las tres operaciones requieren la fecha del mes objetivo, los códigos INEC
+Las tres operaciones de predicción requieren la fecha del mes objetivo, los códigos INEC
 de provincia y cantón como texto y el nombre canónico del producto.
 `algorithm` admite `random_forest` (predeterminado) o `xgboost`.
 Los GET reciben los campos en la URL. Ejemplo de cuerpo para el POST:

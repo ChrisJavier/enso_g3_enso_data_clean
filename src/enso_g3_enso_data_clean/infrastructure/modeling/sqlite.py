@@ -17,6 +17,43 @@ class SQLiteForecastData:
     def __init__(self, database: Path) -> None:
         self.uri = f"{database.resolve().as_uri()}?mode=ro"
 
+    def products(self):
+        with closing(connect(self.uri, uri=True)) as connection:
+            return [row[0] for row in connection.execute("""
+                SELECT DISTINCT prod_name FROM dom_market_prices
+                WHERE trim(prod_name) <> '' ORDER BY prod_name
+            """)]
+
+    def latest_price_month(self):
+        with closing(connect(self.uri, uri=True)) as connection:
+            return connection.execute("""
+                SELECT MAX(time_id) FROM dom_market_prices
+                WHERE avg_price_usd_per_kg > 0 AND canton_code IS NOT NULL
+            """).fetchone()[0]
+
+    def prediction_series(self, cutoff):
+        with closing(connect(self.uri, uri=True)) as connection:
+            rows = connection.execute("""
+                WITH candidates AS (
+                    SELECT prefix, market_type, market_name, canton_code, prod_name,
+                           packaging, quantity, unit_of_measure,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY canton_code, prod_name
+                               ORDER BY MAX(time_id) DESC, COUNT(DISTINCT time_id) DESC,
+                                        prefix, market_type, market_name, packaging, quantity, unit_of_measure
+                           ) AS priority
+                    FROM dom_market_prices
+                    WHERE time_id <= ? AND avg_price_usd_per_kg > 0
+                      AND canton_code GLOB '[0-9][0-9][0-9][0-9]' AND trim(prod_name) <> ''
+                    GROUP BY prefix, market_type, market_name, canton_code, prod_name,
+                             packaging, quantity, unit_of_measure
+                )
+                SELECT prefix, market_type, market_name, canton_code, prod_name,
+                       packaging, quantity, unit_of_measure
+                FROM candidates WHERE priority = 1 ORDER BY canton_code, prod_name
+            """, (cutoff,))
+            return {(row[3], row[4]): MarketSeries(*row) for row in rows}
+
     def prices(self, series: MarketSeries) -> list[tuple[int, float | None]]:
         with closing(connect(self.uri, uri=True)) as connection:
             return connection.execute(

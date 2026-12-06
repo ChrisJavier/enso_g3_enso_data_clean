@@ -6,7 +6,7 @@ from importlib.util import find_spec
 from math import isfinite
 
 from enso_g3_enso_data_clean.application.use_cases.modeling.training.tabular_forecast import (
-    TabularForecaster,
+    PriceChangeRegressor, TabularForecaster,
 )
 from enso_g3_enso_data_clean.domain.forecast_features import FeatureSettings
 from enso_g3_enso_data_clean.domain.forecasting import (
@@ -15,6 +15,19 @@ from enso_g3_enso_data_clean.domain.forecasting import (
 from enso_g3_enso_data_clean.infrastructure.modeling.creation.factory import (
     ModelDefinition, create_forecast_models,
 )
+
+
+class PriceChangeTests(unittest.TestCase):
+    def test_training_uses_changes_and_prediction_restores_the_price_level(self):
+        from unittest.mock import Mock
+
+        estimator = Mock()
+        rows = [[1.0, 10.0], [3.0, 8.0]]
+        model = PriceChangeRegressor(estimator, origin_column=1, weight=0.5)
+        model.fit(rows, [12.0, 7.0])
+        estimator.fit.assert_called_once_with(rows, [2.0, -1.0])
+        estimator.predict.return_value = [2.0, -1.0]
+        self.assertEqual(model.predict(rows), [11.0, 7.5])
 
 
 @unittest.skipUnless(find_spec("sklearn") and find_spec("xgboost"), "Requiere el extra modeling")

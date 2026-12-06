@@ -80,19 +80,23 @@ def create_domain_dimensions(database: Path) -> None:
         )
 
 
-def populate_time_dimension(database: Path) -> int:
-    """Completa el calendario mensual entre el primer y el último precio."""
+def populate_time_dimension(database: Path, forecast_years: int = 20) -> int:
+    """Extiende el calendario desde las fechas observadas, sin generar precios."""
+    if forecast_years < 0:
+        raise ValueError("forecast_years debe ser mayor o igual a cero.")
     with closing(connect(database)) as connection, connection:
         first, last = connection.execute(
             """
             SELECT MIN(year * 12 + month - 1), MAX(year * 12 + month - 1)
             FROM dom_market_prices_detail
             WHERE year BETWEEN 1 AND 9999 AND month BETWEEN 1 AND 12
+              AND (avg_price_usd > 0 OR avg_price_usd_per_kg > 0)
             """
         ).fetchone()
         if first is None:
             return 0
-        return insert_time_months(connection, first, last)
+        end = min(last + forecast_years * 12, 9999 * 12 + 11)
+        return insert_time_months(connection, first, end)
 
 
 def insert_time_months(connection: Connection, first: int, last: int) -> int:

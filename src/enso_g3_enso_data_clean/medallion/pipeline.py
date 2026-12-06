@@ -124,9 +124,10 @@ def populate_market_prices(database: Path, source_table: str, prefix: str) -> No
     )
 
 
-def populate_domain_time(database: Path) -> None:
-    inserted = populate_time_dimension(database)
-    LOGGER.info("Domain | dimensión de tiempo | meses insertados: %d", inserted)
+def populate_domain_time(database: Path, forecast_years: int = 20) -> None:
+    inserted = populate_time_dimension(database, forecast_years)
+    LOGGER.info("Domain | dimensión de tiempo | meses insertados: %d | años futuros: %d",
+                inserted, forecast_years)
 
 
 def read_inec_geography_config() -> ConfigParser:
@@ -233,7 +234,7 @@ def main() -> None:
         partial(populate_sipa_tool, database, price_sheets),
         partial(populate_inec_geography, database),
         partial(populate_market_prices, database, domain_source, domain_prefix),
-        partial(populate_domain_time, database),
+        partial(populate_domain_time, database, config.getint("calendar", "forecast_years", fallback=20)),
         partial(populate_noaa_enso, database),
     )
     run_pipeline(steps)

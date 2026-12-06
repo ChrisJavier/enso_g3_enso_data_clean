@@ -10,12 +10,13 @@ def random_forest(seed: int, trees: int, *, max_depth=None, min_samples_leaf=1) 
                                  max_depth=max_depth, min_samples_leaf=min_samples_leaf)
 
 
-def xgboost(seed: int, trees: int, *, max_depth=None) -> Regressor:
+def xgboost(seed: int, trees: int, *, max_depth=None, learning_rate=None) -> Regressor:
     from xgboost import XGBRegressor
 
     return XGBRegressor(
         n_estimators=trees,
         max_depth=max_depth,
+        learning_rate=learning_rate,
         objective="reg:squarederror",
         tree_method="hist",
         random_state=seed,

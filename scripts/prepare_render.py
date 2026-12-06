@@ -32,13 +32,14 @@ def download_database(base_url, destination):
 def prepare(config_path="config/modeling.ini"):
     registry = PredictionRegistry(config_path)
     download_database(os.environ["DATABASE_RELEASE_URL"], Path(registry.config["sqlite"]["path"]))
-    latest = max(period for series in registry.series.values()
-                 for period, price in registry.data.prices(series) if price and price > 0)
+    latest = registry.data.latest_price_month()
+    if latest is None:
+        raise RuntimeError("La base no contiene precios con cantón para entrenar.")
     target = month_position(latest) + 1
     registry.prepare(target)
     target_date = month_end(target).isoformat()
     client = create_app(config_path).test_client()
-    for canton, product in registry.series:
+    for canton, product in registry.series_at(latest):
         response = client.get("/api/v1/predictions/without-enso", query_string={
             "target_date": target_date, "province_code": canton[:2],
             "canton_code": canton, "product": product,

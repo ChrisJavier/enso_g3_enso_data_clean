@@ -7,7 +7,7 @@ import sqlite3
 from dataclasses import replace
 from datetime import date
 
-from enso_g3_enso_data_clean.domain.forecasting import EnsoObservation, month_end, month_position
+from enso_g3_enso_data_clean.domain.forecasting import EnsoObservation, month_end, month_position, time_id
 
 
 class RequestError(ValueError):
@@ -68,7 +68,7 @@ def predict(registry, params, climate):
     product = params["product"]
     if not isinstance(product, str) or not product.strip():
         raise RequestError("invalid_request", "Se requiere el nombre canónico del producto.")
-    series = registry.series.get((canton, product))
+    series = registry.series_at(time_id(origin)).get((canton, product))
     if series is None:
         raise RequestError("unsupported_series", "Serie sin cobertura.", 404)
     enso = climate_inputs(params["enso"], origin, indices) if climate else ()

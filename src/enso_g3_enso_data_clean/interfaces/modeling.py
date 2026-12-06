@@ -21,19 +21,7 @@ from enso_g3_enso_data_clean.infrastructure.modeling.sqlite import SQLiteForecas
 
 
 def model_definitions(config: ConfigParser, names: Sequence[str]) -> list[ModelDefinition]:
-    definitions = []
-    for name in names:
-        name = name.strip()
-        section = config[f"model:{name}"]
-        definitions.append(
-            ModelDefinition(
-                name,
-                section["algorithm"],
-                seed=section.getint("seed", fallback=None),
-                trees=section.getint("trees", fallback=None),
-            )
-        )
-    return definitions
+    return [ModelDefinition.from_config(config, name.strip()) for name in names]
 
 
 def read_model_definitions(config: ConfigParser, profile: str) -> list[ModelDefinition]:
