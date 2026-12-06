@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "enso-g3-enso-data-clean"
+version = "0.1.0"
+description = "Pipeline de limpieza de datos con arquitectura limpia"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.scripts]
+enso-clean = "enso_g3_enso_data_clean.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+src = ["src", "tests"]
