@@ -1,15 +1,19 @@
 """Punto de entrada y orquestador del pipeline."""
 
 import logging
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from configparser import ConfigParser
 from functools import partial
 from pathlib import Path
 
+from enso_g3_enso_data_clean.domain.market_prices import normalize_prefix
 from enso_g3_enso_data_clean.infrastructure.domain.dimensions import (
     create_domain_dimensions,
     populate_time_dimension,
+    read_market_price_dimensions,
 )
+from enso_g3_enso_data_clean.infrastructure.domain.enso import populate_enso_dimension
 from enso_g3_enso_data_clean.infrastructure.domain.inec_geography import (
     populate_geography_dimensions,
 )
@@ -22,6 +26,7 @@ from enso_g3_enso_data_clean.infrastructure.raw.inec_geography import (
     download_geography_catalog,
     read_geography_catalog,
 )
+from enso_g3_enso_data_clean.infrastructure.raw.noaa_enso import download_roni, read_roni
 from enso_g3_enso_data_clean.infrastructure.raw.sipa import (
     download_sipa_prices,
     extract_sipa_prices,
@@ -33,6 +38,7 @@ from enso_g3_enso_data_clean.infrastructure.raw.sqlite import (
 from enso_g3_enso_data_clean.infrastructure.tool.inec_geography import (
     load_inec_geography_tool,
 )
+from enso_g3_enso_data_clean.infrastructure.tool.noaa_enso import load_roni_tool
 from enso_g3_enso_data_clean.infrastructure.tool.sipa import (
     create_sipa_tool_table,
     load_sipa_tool,
@@ -72,20 +78,49 @@ def populate_sipa_tool(database: Path, price_sheets: Mapping[str, str]) -> None:
 
 def populate_market_prices(database: Path, source_table: str, prefix: str) -> None:
     """Normaliza, inserta y registra el resultado de la carga en Domain."""
+    prefix = normalize_prefix(prefix)
     result = extract_market_prices(database, source_table, prefix=prefix)
-    inserted = insert_market_prices(database, result.records, prefix=prefix)
+    geography = read_inec_geography_config()
+    catalog_year = geography.getint("inec_geography", "catalog_year")
+    dimensions = read_market_price_dimensions(
+        database,
+        result.records,
+        catalog_year=catalog_year,
+        canton_aliases=dict(geography.items("canton_aliases")),
+    )
+    records = []
+    unmatched = Counter()
     nulls = result.missing + result.invalid
+    missing_periods = 0
+    for record in result.records:
+        adjusted = dimensions.resolve(record)
+        records.append(adjusted)
+        if adjusted.time_id is None:
+            missing_periods += 1
+            if record.year is not None:
+                nulls["year"] += 1
+            if record.month is not None:
+                nulls["month"] += 1
+        if adjusted.canton_code is None:
+            unmatched[(record.province, record.canton)] += 1
+    inserted = insert_market_prices(database, records, prefix=prefix, dimensions=dimensions)
+    total_duplicates = len(records) - len(set(records))
     LOGGER.info(
         "Domain | fuente: %s | tabla de origen: %s | registros totales: %d "
         "| registros insertados: %d | total_duplicados: %d | nulos: %d "
-        "| formato de fecha: YYYY-MM (year y month enteros)",
-        prefix, source_table, len(result.records), inserted, result.duplicates,
+        "| formato de fecha: YYYY-MM (referencia a dom_dim_time)",
+        prefix, source_table, len(records), inserted, total_duplicates,
         sum(nulls.values()),
     )
     LOGGER.info(
         "Domain | nulos por campo: %s | conversiones inválidas: %s "
         "| valores no positivos: %s | rangos numéricos (mín., máx.): %s",
         dict(nulls), dict(result.invalid), dict(result.non_positive), result.numeric_ranges,
+    )
+    LOGGER.info(
+        "Domain | catálogo INEC: %d | períodos sin correspondencia: %d "
+        "| registros sin geografía INEC: %d | ubicaciones de origen: %s",
+        catalog_year, missing_periods, sum(unmatched.values()), dict(unmatched),
     )
 
 
@@ -94,11 +129,16 @@ def populate_domain_time(database: Path) -> None:
     LOGGER.info("Domain | dimensión de tiempo | meses insertados: %d", inserted)
 
 
-def populate_inec_geography(database: Path) -> None:
+def read_inec_geography_config() -> ConfigParser:
     config = ConfigParser(interpolation=None)
+    config.optionxform = str
     with Path("config/inec_geography.ini").open(encoding="utf-8") as config_file:
         config.read_file(config_file)
-    settings = config["inec_geography"]
+    return config
+
+
+def populate_inec_geography(database: Path) -> None:
+    settings = read_inec_geography_config()["inec_geography"]
     archive = Path(settings["archive"])
     catalog_year = settings.getint("catalog_year")
     download_geography_catalog(settings["url"], archive, settings["workbook"])
@@ -113,6 +153,32 @@ def populate_inec_geography(database: Path) -> None:
     LOGGER.info(
         "Domain | geografía INEC %d | provincias: %d | cantones: %d | parroquias y cabeceras: %d",
         catalog_year, provinces, cantons, parishes,
+    )
+
+
+def populate_noaa_enso(database: Path) -> None:
+    config = ConfigParser(interpolation=None)
+    with Path("config/enso.ini").open(encoding="utf-8") as config_file:
+        config.read_file(config_file)
+    settings = config["enso"]
+    archive = Path(settings["archive"])
+    download_roni(settings["url"], archive)
+    raw_file = read_roni(archive)
+    insert_raw_file(database, raw_file)
+    load_roni_tool(database, raw_file.file_id)
+    changed = populate_enso_dimension(
+        database,
+        raw_file.file_id,
+        source=settings["source"],
+        index_name=settings["index_name"],
+        region=settings["region"],
+        series_version=settings["series_version"],
+        threshold=settings.getfloat("phase_threshold"),
+        min_seasons=settings.getint("phase_min_seasons"),
+    )
+    LOGGER.info(
+        "Domain | fuente: %s | índice: %s | registros totales: %d | cambios: %d",
+        settings["source"], settings["index_name"], len(raw_file.records), changed,
     )
 
 
@@ -147,8 +213,8 @@ def main() -> None:
         partial(download_sipa_prices, url, destination),
         partial(create_bronze_tables, database),
         partial(create_sipa_tool_table, database),
-        partial(create_market_prices_table, database),
         partial(create_domain_dimensions, database),
+        partial(create_market_prices_table, database),
         partial(
             load_sipa_bronze,
             destination,
@@ -158,9 +224,10 @@ def main() -> None:
             price_sheets=price_sheets,
         ),
         partial(populate_sipa_tool, database, price_sheets),
+        partial(populate_inec_geography, database),
         partial(populate_market_prices, database, domain_source, domain_prefix),
         partial(populate_domain_time, database),
-        partial(populate_inec_geography, database),
+        partial(populate_noaa_enso, database),
     )
     run_pipeline(steps)
 

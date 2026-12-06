@@ -1,11 +1,16 @@
 """Dimensiones de tiempo, geografía ecuatoriana y ENSO para la capa Oro."""
 
 from calendar import monthrange
+from collections.abc import Iterable, Mapping
 from contextlib import closing
 from pathlib import Path
-from sqlite3 import connect
+from sqlite3 import Connection, connect
 
-from enso_g3_enso_data_clean.domain.market_prices import MONTH_NAMES
+from enso_g3_enso_data_clean.domain.market_price_dimensions import (
+    MarketPriceDimensions,
+    geography_key,
+)
+from enso_g3_enso_data_clean.domain.market_prices import MONTH_NAMES, MarketPrice
 
 
 def create_domain_dimensions(database: Path) -> None:
@@ -53,6 +58,8 @@ def create_domain_dimensions(database: Path) -> None:
                 FOREIGN KEY (catalog_year, canton_code)
                     REFERENCES dom_dim_canton(catalog_year, canton_code)
             );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_dom_dim_canton_province
+                ON dom_dim_canton (catalog_year, province_code, canton_code);
             CREATE TABLE IF NOT EXISTS dom_dim_enso (
                 enso_id INTEGER PRIMARY KEY,
                 time_id INTEGER NOT NULL REFERENCES dom_dim_time(time_id),
@@ -79,37 +86,108 @@ def populate_time_dimension(database: Path) -> int:
         first, last = connection.execute(
             """
             SELECT MIN(year * 12 + month - 1), MAX(year * 12 + month - 1)
-            FROM dom_market_prices
+            FROM dom_market_prices_detail
             WHERE year BETWEEN 1 AND 9999 AND month BETWEEN 1 AND 12
             """
         ).fetchone()
         if first is None:
             return 0
+        return insert_time_months(connection, first, last)
 
-        periods = []
-        for position in range(first, last + 1):
-            year, month_index = divmod(position, 12)
-            month = month_index + 1
-            label = f"{year:04d}-{month:02d}"
-            periods.append(
-                (
-                    year * 100 + month,
-                    year,
-                    month,
-                    MONTH_NAMES[month_index].capitalize(),
-                    month_index // 3 + 1,
-                    f"{label}-01",
-                    f"{label}-{monthrange(year, month)[1]:02d}",
-                )
+
+def insert_time_months(connection: Connection, first: int, last: int) -> int:
+    """Agrega meses identificados por su posición anual de base cero."""
+    periods = []
+    for position in range(first, last + 1):
+        year, month_index = divmod(position, 12)
+        month = month_index + 1
+        label = f"{year:04d}-{month:02d}"
+        periods.append(
+            (
+                year * 100 + month,
+                year,
+                month,
+                MONTH_NAMES[month_index].capitalize(),
+                month_index // 3 + 1,
+                f"{label}-01",
+                f"{label}-{monthrange(year, month)[1]:02d}",
             )
-        cursor = connection.executemany(
-            """
-            INSERT INTO dom_dim_time (
-                time_id, year, month, month_name, quarter, month_start, month_end
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(time_id) DO NOTHING
-            """,
-            periods,
         )
-        return cursor.rowcount
+    cursor = connection.executemany(
+        """
+        INSERT INTO dom_dim_time (
+            time_id, year, month, month_name, quarter, month_start, month_end
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(time_id) DO NOTHING
+        """,
+        periods,
+    )
+    return cursor.rowcount
+
+
+def read_market_price_dimensions(
+    database: Path,
+    records: Iterable[MarketPrice],
+    *,
+    catalog_year: int,
+    canton_aliases: Mapping[str, str],
+) -> MarketPriceDimensions:
+    """Prepara el calendario y lee las referencias vigentes para la carga de precios."""
+    positions = [
+        record.year * 12 + record.month - 1
+        for record in records
+        if record.year is not None and record.month is not None
+    ]
+    with closing(connect(database)) as connection, connection:
+        provinces = {
+            geography_key(name): code
+            for code, name in connection.execute(
+                "SELECT province_code, province_name FROM dom_dim_province WHERE catalog_year = ?",
+                (catalog_year,),
+            )
+        }
+        canton_codes = {
+            code: (province, name)
+            for code, province, name in connection.execute(
+                """
+                SELECT canton_code, province_code, canton_name
+                FROM dom_dim_canton WHERE catalog_year = ?
+                """,
+                (catalog_year,),
+            )
+        }
+        if not provinces or not canton_codes:
+            raise ValueError(f"Falta cargar el catálogo geográfico INEC {catalog_year}.")
+
+        cantons = {
+            (province, geography_key(name)): code
+            for code, (province, name) in canton_codes.items()
+        }
+        for alias, code in canton_aliases.items():
+            province, separator, name = alias.partition("|")
+            target = canton_codes.get(code)
+            if not separator or not name.strip() or target is None or target[0] != province:
+                raise ValueError(f"Equivalencia de cantón inválida: {alias} = {code}.")
+            cantons[(province, geography_key(name))] = code
+
+        # Una base existente puede tener meses previos guardados aún como año y mes.
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(dom_market_prices)")}
+        if {"year", "month"} <= columns:
+            legacy_bounds = connection.execute(
+                """
+                SELECT MIN(year * 12 + month - 1), MAX(year * 12 + month - 1)
+                FROM dom_market_prices
+                WHERE year BETWEEN 1 AND 9999 AND month BETWEEN 1 AND 12
+                """
+            ).fetchone()
+            positions.extend(position for position in legacy_bounds if position is not None)
+        if positions:
+            insert_time_months(connection, min(positions), max(positions))
+        periods = {
+            (year, month): time_id
+            for year, month, time_id in connection.execute(
+                "SELECT year, month, time_id FROM dom_dim_time"
+            )
+        }
+        return MarketPriceDimensions(catalog_year, periods, provinces, cantons)

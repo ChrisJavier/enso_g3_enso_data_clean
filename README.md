@@ -64,6 +64,10 @@ formatos o servicios en `infrastructure/`.
 
 ## Orquestador
 
+En SQLite, `dom_market_prices` referencia las dimensiones de tiempo, provincia
+y cantón mediante claves foráneas. La vista `dom_market_prices_detail` expone el
+año, el mes y los nombres de ubicación para consultas.
+
 El punto de entrada es `enso_g3_enso_data_clean.main`. Registra en la tupla
 `steps` de `main()` las funciones de los casos de uso que deban ejecutarse y
 colócalas en el orden requerido. Cada paso debe ser una función sin argumentos;

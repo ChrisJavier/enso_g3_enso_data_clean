@@ -3,31 +3,25 @@
 from collections import Counter
 from collections.abc import Iterable
 from contextlib import closing
+from dataclasses import fields, replace
 from operator import attrgetter
 from pathlib import Path
-from sqlite3 import Row, connect
+from sqlite3 import Connection, Row, connect
 
 from enso_g3_enso_data_clean.application.use_cases.market_prices import (
     MarketPriceExtraction,
-    NUMERIC_FIELDS,
-    TEXT_FIELDS,
     normalize_market_prices,
 )
-from enso_g3_enso_data_clean.domain.market_prices import (
-    MarketPrice,
-    normalize_decimal,
-    normalize_text,
+from enso_g3_enso_data_clean.domain.market_price_dimensions import (
+    MarketPriceDimensions,
+    MarketPriceFact,
 )
+from enso_g3_enso_data_clean.domain.market_prices import MarketPrice, normalize_prefix
 
-PRICE_COLUMNS = (
-    "year", "month", "market_type", "market_name", "prefix", "province",
-    "canton", "prod_name", "packaging", "quantity", "unit_of_measure",
-    "avg_price_usd", "avg_price_usd_per_kg",
-)
-FORMATTED_FIELDS = (
-    *((PRICE_COLUMNS.index(field), normalize_text) for field in TEXT_FIELDS),
-    *((PRICE_COLUMNS.index(field), normalize_decimal) for field in NUMERIC_FIELDS),
-)
+PRICE_COLUMNS = tuple(field.name for field in fields(MarketPriceFact))
+PRICE_VALUES = attrgetter(*PRICE_COLUMNS)
+COLUMNS_SQL = ", ".join(PRICE_COLUMNS)
+VALUES_SQL = ", ".join("?" for _ in PRICE_COLUMNS)
 
 
 def extract_market_prices(
@@ -56,71 +50,141 @@ def extract_market_prices(
 
 
 def create_market_prices_table(database: Path) -> None:
-    """Crea la tabla de precios de mercados si aún no existe."""
+    """Crea el esquema con claves foráneas en una base nueva."""
     with closing(connect(database)) as connection, connection:
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS dom_market_prices (
-                id INTEGER PRIMARY KEY,
-                year INTEGER,
-                month INTEGER,
-                market_type TEXT,
-                market_name TEXT,
-                prefix TEXT,
-                province TEXT,
-                canton TEXT,
-                prod_name TEXT,
-                packaging TEXT,
-                quantity REAL,
-                unit_of_measure TEXT,
-                avg_price_usd REAL,
-                avg_price_usd_per_kg REAL
-            )
-            """
+        connection.execute("PRAGMA foreign_keys = ON")
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(dom_market_prices)")}
+        if not columns or "time_id" in columns:
+            connection.execute("BEGIN IMMEDIATE")
+            _create_market_prices_schema(connection)
+
+
+def _create_market_prices_schema(connection: Connection) -> None:
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS dom_market_prices (
+            id INTEGER PRIMARY KEY,
+            time_id INTEGER REFERENCES dom_dim_time(time_id),
+            market_type TEXT,
+            market_name TEXT,
+            prefix TEXT NOT NULL,
+            catalog_year INTEGER,
+            province_code TEXT,
+            canton_code TEXT,
+            prod_name TEXT,
+            packaging TEXT,
+            quantity REAL,
+            unit_of_measure TEXT,
+            avg_price_usd REAL,
+            avg_price_usd_per_kg REAL,
+            FOREIGN KEY (catalog_year, province_code)
+                REFERENCES dom_dim_province(catalog_year, province_code),
+            FOREIGN KEY (catalog_year, province_code, canton_code)
+                REFERENCES dom_dim_canton(catalog_year, province_code, canton_code),
+            CHECK ((catalog_year IS NULL) = (province_code IS NULL)),
+            CHECK (canton_code IS NULL OR province_code IS NOT NULL)
         )
+        """
+    )
+    connection.execute(
+        """
+        CREATE VIEW IF NOT EXISTS dom_market_prices_detail AS
+        SELECT prices.id, time.year, time.month, prices.market_type, prices.market_name,
+               prices.prefix, province.province_name AS province, canton.canton_name AS canton,
+               prices.prod_name, prices.packaging, prices.quantity, prices.unit_of_measure,
+               prices.avg_price_usd, prices.avg_price_usd_per_kg,
+               prices.time_id, prices.catalog_year, prices.province_code, prices.canton_code
+        FROM dom_market_prices AS prices
+        LEFT JOIN dom_dim_time AS time USING (time_id)
+        LEFT JOIN dom_dim_province AS province
+             ON province.catalog_year = prices.catalog_year
+            AND province.province_code = prices.province_code
+        LEFT JOIN dom_dim_canton AS canton
+             ON canton.catalog_year = prices.catalog_year
+            AND canton.province_code = prices.province_code
+            AND canton.canton_code = prices.canton_code
+        """
+    )
+
+
+def _migrate_market_prices_schema(
+    connection: Connection, dimensions: MarketPriceDimensions
+) -> None:
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(dom_market_prices)")}
+    if not columns.intersection({"year", "source_province", "source_canton"}):
+        return
+    expected_count = connection.execute("SELECT COUNT(*) FROM dom_market_prices").fetchone()[0]
+    connection.execute("DROP VIEW IF EXISTS dom_market_prices_detail")
+    connection.execute("ALTER TABLE dom_market_prices RENAME TO dom_market_prices_legacy")
+    _create_market_prices_schema(connection)
+    if "year" in columns:
+        inserted = _copy_legacy_prices(connection, dimensions)
+    else:
+        inserted = connection.execute(
+            f"""
+            INSERT INTO dom_market_prices (id, {COLUMNS_SQL})
+            SELECT id, {COLUMNS_SQL} FROM dom_market_prices_legacy
+            """
+        ).rowcount
+    if inserted != expected_count:
+        raise RuntimeError("La migración no conservó todos los precios de mercados.")
+    if connection.execute("PRAGMA foreign_key_check(dom_market_prices)").fetchone():
+        raise RuntimeError("La migración produjo referencias inválidas en precios de mercados.")
+    connection.execute("DROP TABLE dom_market_prices_legacy")
+
+
+def _copy_legacy_prices(connection: Connection, dimensions: MarketPriceDimensions) -> int:
+    original = connection.execute(
+        """
+        SELECT id, year, month, market_type, market_name, prefix, province, canton,
+               prod_name, packaging, quantity, unit_of_measure, avg_price_usd,
+               avg_price_usd_per_kg
+        FROM dom_market_prices_legacy
+        """
+    )
+    migrated = []
+    for row in original:
+        price = MarketPrice(*row)
+        price = replace(price, prefix=normalize_prefix(price.prefix))
+        fact = dimensions.resolve(price)
+        if fact.time_id is None and (price.year is not None or price.month is not None):
+            raise ValueError(f"No se pudo migrar el período del precio {price.id}.")
+        migrated.append((price.id, *PRICE_VALUES(fact)))
+    cursor = connection.executemany(
+        f"INSERT INTO dom_market_prices (id, {COLUMNS_SQL}) VALUES (?, {VALUES_SQL})",
+        migrated,
+    )
+    return cursor.rowcount
 
 
 def insert_market_prices(
-    database: Path, records: Iterable[MarketPrice], *, prefix: str
+    database: Path,
+    records: Iterable[MarketPriceFact],
+    *,
+    prefix: str,
+    dimensions: MarketPriceDimensions,
 ) -> int:
     """Inserta las ocurrencias nuevas de una fuente en una sola transacción."""
-    values_for_record = attrgetter(*PRICE_COLUMNS)
+    prefix = normalize_prefix(prefix)
     incoming: Counter[tuple[object, ...]] = Counter()
     for record in records:
         if record.prefix != prefix:
             raise ValueError("Los registros de Domain deben pertenecer a la fuente indicada.")
-        incoming[values_for_record(record)] += 1
-    if not incoming:
-        return 0
+        incoming[PRICE_VALUES(record)] += 1
 
-    columns = ", ".join(PRICE_COLUMNS)
-    placeholders = ", ".join("?" for _ in PRICE_COLUMNS)
     with closing(connect(database)) as connection, connection:
+        connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("BEGIN IMMEDIATE")
-        stored_rows = connection.execute(
-            f"SELECT id, {columns} FROM dom_market_prices WHERE prefix = ?",
-            (prefix,),
-        )
-        existing: Counter[tuple[object, ...]] = Counter()
-        updates = []
-        for record_id, *stored in stored_rows:
-            formatted = stored.copy()
-            for index, formatter in FORMATTED_FIELDS:
-                formatted[index] = formatter(stored[index])
-            existing[tuple(formatted)] += 1
-            if formatted != stored:
-                updates.append((*formatted, record_id))
-
-        # Aplica el formato vigente a las filas ya cargadas sin cambiar su ID.
-        if updates:
-            connection.executemany(
-                f"UPDATE dom_market_prices SET ({columns}) = ({placeholders}) WHERE id = ?",
-                updates,
+        _migrate_market_prices_schema(connection, dimensions)
+        existing = Counter(
+            connection.execute(
+                f"SELECT {COLUMNS_SQL} FROM dom_market_prices WHERE prefix = ?",
+                (prefix,),
             )
-
+        )
         new_rows = incoming - existing
         cursor = connection.executemany(
-            f"INSERT INTO dom_market_prices ({columns}) VALUES ({placeholders})",
+            f"INSERT INTO dom_market_prices ({COLUMNS_SQL}) VALUES ({VALUES_SQL})",
             new_rows.elements(),
         )
         return cursor.rowcount

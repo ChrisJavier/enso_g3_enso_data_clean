@@ -13,7 +13,7 @@ def _code(value: object, length: int) -> str | None:
 
 
 def _name(value: str) -> str:
-    return " ".join(value.split()).capitalize()
+    return " ".join(value.split()).upper()
 
 
 def populate_geography_dimensions(
@@ -56,11 +56,11 @@ def populate_geography_dimensions(
             parish_code = _code(parish, 6)
             if parish_code is None:
                 raise ValueError(f"Código de parroquia inválido en el cantón {canton_code}.")
-            kind = "Cabecera cantonal" if parish_code.endswith("50") else "Rural"
+            kind = "CABECERA CANTONAL" if parish_code.endswith("50") else "RURAL"
             parishes[parish_code] = (_name(parish_name), canton_code, kind)
             urban_code = _code(urban, 6)
             if urban_code is not None:
-                parishes[urban_code] = (_name(urban_name), canton_code, "Urbana")
+                parishes[urban_code] = (_name(urban_name), canton_code, "URBANA")
 
         if not all((provinces, cantons, parishes)):
             raise ValueError("El clasificador no contiene los tres niveles geográficos.")

@@ -5,10 +5,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from enso_g3_enso_data_clean.domain.market_prices import (
+    UPPERCASE_FIELDS,
     MarketPrice,
     is_missing,
     normalize_decimal,
     normalize_month,
+    normalize_prefix,
     normalize_text,
     normalize_year,
 )
@@ -35,9 +37,7 @@ def normalize_market_prices(
     rows: Iterable[Mapping[str, object]], *, prefix: str
 ) -> MarketPriceExtraction:
     """Devuelve los objetos de Domain y un diagnóstico, sin escribir en SQLite."""
-    origin = prefix.strip()
-    if not origin:
-        raise ValueError("El prefijo de la fuente es obligatorio.")
+    origin = normalize_prefix(prefix)
 
     result = MarketPriceExtraction([], Counter(), Counter(), Counter(), 0, {})
     seen: set[MarketPrice] = set()
@@ -54,7 +54,10 @@ def normalize_market_prices(
         month = normalize_month(values["month"])
 
         # 3. Uniforma espacios, tildes y capitalización de los campos de texto.
-        texts = {field: normalize_text(values[field]) for field in TEXT_FIELDS}
+        texts = {
+            field: normalize_text(values[field], uppercase=field in UPPERCASE_FIELDS)
+            for field in TEXT_FIELDS
+        }
 
         # 4. Convierte cantidades y precios a números finitos con hasta tres decimales.
         numbers = {field: normalize_decimal(values[field]) for field in NUMERIC_FIELDS}

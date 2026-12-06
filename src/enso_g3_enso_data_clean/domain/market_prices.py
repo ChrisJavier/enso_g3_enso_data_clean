@@ -12,6 +12,9 @@ MONTH_NAMES = (
 MONTHS = {name: number for number, name in enumerate(MONTH_NAMES, start=1)}
 MONTHS["setiembre"] = 9
 NULL_MARKERS = {"", "-", "–", "—", "n/a", "null", "s/d"}
+UPPERCASE_FIELDS = (
+    "province", "canton", "market_name", "market_type", "packaging", "unit_of_measure",
+)
 NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
@@ -39,12 +42,20 @@ def is_missing(value: object) -> bool:
     )
 
 
-def normalize_text(value: object) -> str | None:
+def normalize_prefix(prefix: str) -> str:
+    origin = prefix.strip().upper()
+    if not origin:
+        raise ValueError("El prefijo de la fuente es obligatorio.")
+    return origin
+
+
+def normalize_text(value: object, *, uppercase: bool = False) -> str | None:
     if not isinstance(value, str):
         return None
-    # Quita el acento agudo, conserva la ñ y unifica la capitalización.
+    # Quita el acento agudo y conserva la ñ.
     text = normalize("NFC", normalize("NFD", value).replace("\u0301", ""))
-    return " ".join(text.split()).capitalize() or None
+    text = " ".join(text.split())
+    return (text.upper() if uppercase else text.capitalize()) or None
 
 
 def normalize_number(value: object) -> float | None:
