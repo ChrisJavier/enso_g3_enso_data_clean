@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Pipeline de limpieza de datos con arquitectura limpia"
 readme = "README.md"
 requires-python = ">=3.10"
+dependencies = ["openpyxl>=3.1,<4"]
 
 [project.scripts]
 enso-clean = "enso_g3_enso_data_clean.main:main"

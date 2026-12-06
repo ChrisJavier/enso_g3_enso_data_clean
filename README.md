@@ -20,6 +20,9 @@ decisiones se incorporan en el dominio y los casos de uso cuando se definan.
 │   │   ├── ports/                  # Contratos que necesita la aplicación
 │   │   └── use_cases/              # Flujos de limpieza
 │   ├── infrastructure/             # Adaptadores concretos: archivos, BD, librerías
+│   │   ├── raw/                    # Bronce: extracción y almacenamiento de fuentes
+│   │   ├── tool/                   # Plata: lectura de Bronce y carga tabular
+│   │   └── domain/                 # Oro: adaptadores de entrada y salida de dominio
 │   └── interfaces/                 # Entradas al sistema: CLI, API, etc.
 └── tests/
     ├── unit/                       # Dominio y casos de uso aislados
@@ -78,3 +81,15 @@ También se puede ejecutar como módulo:
 ```bash
 python -m enso_g3_enso_data_clean.main
 ```
+
+# Ejecucion
+
+´cmd´
+set "PYTHONPATH=src"
+set "PYTHON_SIPA=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+
+cd /d "%USERPROFILE%\Downloads\Repositories\enso_g3_enso_data_clean"
+set "PYTHON_SIPA=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+
+"%PYTHON_SIPA%" -m pip install -e .
+"%PYTHON_SIPA%" -m enso_g3_enso_data_clean.main
