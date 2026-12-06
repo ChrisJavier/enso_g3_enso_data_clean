@@ -4,7 +4,7 @@ from math import isfinite
 
 import pandas as pd
 
-from enso_g3_enso_data_clean.domain.modeling.preprocessing.profiling.market_prices import SERIES_FIELDS
+from enso_g3_enso_data_clean.medallion.gold.preprocessing.profiling.market_prices import SERIES_FIELDS
 
 TARGET = "avg_price_usd_per_kg"
 

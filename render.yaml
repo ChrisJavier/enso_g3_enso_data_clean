@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: enso-predicciones
+    runtime: python
+    plan: free
+    buildCommand: python -m pip install '.[render]' && python scripts/prepare_render.py
+    startCommand: gunicorn --bind "0.0.0.0:$PORT" --workers 1 --threads 2 --timeout 90 'enso_prediction_service.api:create_app()'
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.16"
+      - key: DATABASE_RELEASE_URL
+        value: https://github.com/ChrisJavier/enso_g3_enso_data_clean/releases/latest/download
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"

@@ -13,12 +13,18 @@ dependencies = ["openpyxl>=3.1,<4"]
 [project.optional-dependencies]
 modeling = ["scikit-learn>=1.5,<2", "xgboost>=2.1,<4"]
 analysis = ["pandas>=2.2,<4"]
+api = ["Flask>=3,<4", "scikit-learn>=1.5,<2", "xgboost>=2.1,<4"]
+render = ["Flask>=3,<4", "gunicorn>=23,<27", "scikit-learn>=1.5,<2", "xgboost-cpu>=3,<4"]
 
 [project.scripts]
-enso-clean = "enso_g3_enso_data_clean.main:main"
+enso-clean = "enso_g3_enso_data_clean.medallion.pipeline:main"
 enso-model = "enso_g3_enso_data_clean.interfaces.modeling:main"
-enso-clean-prices = "enso_g3_enso_data_clean.interfaces.clean_data:main"
-enso-profile = "enso_g3_enso_data_clean.interfaces.profile_data:main"
+enso-fit = "enso_g3_enso_data_clean.interfaces.fit_models:main"
+enso-shared = "enso_g3_enso_data_clean.interfaces.shared_model:main"
+enso-api-models = "enso_prediction_service.prediction_registry:main"
+enso-api = "enso_prediction_service.__main__:main"
+enso-clean-prices = "enso_g3_enso_data_clean.medallion.interfaces.clean_data:main"
+enso-profile = "enso_g3_enso_data_clean.medallion.interfaces.profile_data:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

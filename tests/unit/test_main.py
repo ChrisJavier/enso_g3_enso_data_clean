@@ -1,6 +1,6 @@
 import unittest
 
-from enso_g3_enso_data_clean.main import run_pipeline
+from enso_g3_enso_data_clean.medallion.pipeline import run_pipeline
 
 
 class RunPipelineTests(unittest.TestCase):

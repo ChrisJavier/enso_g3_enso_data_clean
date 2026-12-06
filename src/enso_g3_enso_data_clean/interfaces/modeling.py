@@ -12,7 +12,7 @@ from enso_g3_enso_data_clean.application.use_cases.modeling.evaluation.backtest 
     backtest,
 )
 from enso_g3_enso_data_clean.domain.forecast_features import FeatureSettings
-from enso_g3_enso_data_clean.domain.forecasting import EnsoSeries, MarketSeries
+from enso_g3_enso_data_clean.domain.forecasting import EnsoSeries, MarketSeries, month_position
 from enso_g3_enso_data_clean.infrastructure.modeling.creation.factory import (
     ModelDefinition,
     create_forecast_models,
@@ -20,8 +20,7 @@ from enso_g3_enso_data_clean.infrastructure.modeling.creation.factory import (
 from enso_g3_enso_data_clean.infrastructure.modeling.sqlite import SQLiteForecastData
 
 
-def read_model_definitions(config: ConfigParser, profile: str) -> list[ModelDefinition]:
-    names = config.get("profiles", profile).split(",")
+def model_definitions(config: ConfigParser, names: Sequence[str]) -> list[ModelDefinition]:
     definitions = []
     for name in names:
         name = name.strip()
@@ -37,6 +36,10 @@ def read_model_definitions(config: ConfigParser, profile: str) -> list[ModelDefi
     return definitions
 
 
+def read_model_definitions(config: ConfigParser, profile: str) -> list[ModelDefinition]:
+    return model_definitions(config, config.get("profiles", profile).split(","))
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Backtest mensual de precios de mercados.")
     parser.add_argument("--config", type=Path, default=Path("config/modeling.ini"))
@@ -44,9 +47,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--series", help="Nombre de la serie configurada. Lee todas por defecto.")
     parser.add_argument(
         "--profile",
-        choices=("baseline", "without-enso", "paired"),
+        choices=("baseline", "without-enso", "paired", "pilot"),
         default="baseline",
-        help="Referencias simples, Random Forest y XGBoost sin ENSO, o comparación pareada.",
+        help="Referencias, modelos sin ENSO, comparación pareada o selección provisional SIPA.",
     )
     args = parser.parse_args(argv)
 
@@ -77,10 +80,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         parser.error(f"Serie inválida. Series configuradas: {', '.join(sections)}.")
 
     data = SQLiteForecastData(database)
+    names = [args.series] if args.series is not None else list(sections)
+    pilot = args.profile == "pilot"
     try:
-        definitions = read_model_definitions(config, args.profile)
+        if pilot:
+            climate = ()
+            selected = {name: sections[name]["selected_model"] for name in names}
+            definitions = model_definitions(config, list(dict.fromkeys(selected.values())))
+            ends = {stage: config.getint("pilot", f"{stage}_end") for stage in ("validation", "test")}
+            if any(not 1 <= period % 100 <= 12 for period in ends.values()):
+                raise ValueError("Mes del piloto inválido.")
+            if month_position(ends["test"]) - month_position(ends["validation"]) < settings.test_months:
+                raise ValueError("Los periodos del piloto deben ser cronológicos y disjuntos.")
+        else:
+            definitions = read_model_definitions(config, args.profile)
         features = None
-        if any(item.trainable for item in definitions):
+        if pilot or any(item.trainable for item in definitions):
             section = config["features"]
             features = FeatureSettings(
                 tuple(map(int, section["price_lags"].split(","))),
@@ -93,17 +108,27 @@ def main(argv: Sequence[str] | None = None) -> None:
     except (Error, KeyError, ValueError) as error:
         parser.error(f"Configuración de modelos inválida: {error}")
     experiments = {}
-    for name in ([args.series] if args.series is not None else sections):
+    for name in names:
         section = sections[name]
         series = MarketSeries(
             section["prefix"], section["market_type"], section["market_name"],
             section["canton_code"], section["product"], section["packaging"],
             section.getfloat("quantity"), section["unit"],
         )
-        experiments[name] = {
-            "series": asdict(series),
-            **backtest(data, series, climate, settings, models),
-        }
+        if pilot:
+            model = next(model for model in models if model.name == selected[name])
+            experiments[name] = {
+                "series": asdict(series), "selected_model": model.name,
+                "status": config["pilot"]["status"],
+                **{stage: backtest(data, series, climate, settings, [model],
+                                   end_period=end, comparable_features=features)
+                   for stage, end in ends.items()},
+            }
+        else:
+            experiments[name] = {
+                "series": asdict(series),
+                **backtest(data, series, climate, settings, models),
+            }
 
     report = {
         "database": str(database),

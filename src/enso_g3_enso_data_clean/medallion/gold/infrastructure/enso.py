@@ -4,8 +4,8 @@ from contextlib import closing
 from pathlib import Path
 from sqlite3 import connect
 
-from enso_g3_enso_data_clean.domain.enso import classify_enso_phases, normalize_roni
-from enso_g3_enso_data_clean.infrastructure.domain.dimensions import insert_time_months
+from enso_g3_enso_data_clean.medallion.gold.domain.enso import classify_enso_phases, normalize_roni
+from enso_g3_enso_data_clean.medallion.gold.infrastructure.dimensions import insert_time_months
 
 
 def populate_enso_dimension(

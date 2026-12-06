@@ -4,7 +4,7 @@ from contextlib import closing
 from pathlib import Path
 from sqlite3 import connect
 
-from enso_g3_enso_data_clean.application.raw import RawFile
+from enso_g3_enso_data_clean.medallion.bronze.entities import RawFile
 
 
 def create_bronze_tables(database: Path) -> None:

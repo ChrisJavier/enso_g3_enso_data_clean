@@ -19,6 +19,7 @@ from enso_g3_enso_data_clean.domain.forecasting import (
     month_position,
     time_id,
 )
+from enso_g3_enso_data_clean.domain.forecast_features import FeatureSettings, forecast_features
 
 
 @dataclass(frozen=True)
@@ -48,12 +49,17 @@ def backtest(
     climate: Sequence[EnsoSeries],
     settings: BacktestSettings,
     models: Sequence[ForecastModel],
+    *,
+    end_period: int | None = None,
+    comparable_features: FeatureSettings | None = None,
 ) -> dict[str, object]:
     if not models or len({model.name for model in models}) != len(models):
         raise ValueError("Se necesitan modelos con nombres distintos.")
 
     prices: dict[int, float] = {}
     for period, value in data.prices(series):
+        if end_period is not None and period > end_period:
+            continue
         if value is None or not isfinite(value) or value <= 0:
             continue
         month = month_position(period)
@@ -67,8 +73,10 @@ def backtest(
     results: list[ForecastResult] = []
     skipped: Counter[str] = Counter()
     unavailable_models: Counter[str] = Counter()
-    last_month = max(prices)
-    first_test = max(min(prices), last_month - settings.test_months + 1)
+    last_month = month_position(end_period) if end_period is not None else max(prices)
+    first_test = last_month - settings.test_months + 1
+    if end_period is None:
+        first_test = max(min(prices), first_test)
     for target in range(first_test, last_month + 1):
         actual = prices.get(target)
         if actual is None:
@@ -82,6 +90,20 @@ def backtest(
 
         available = enso_as_of(enso, origin)
         context = ForecastContext(target, origin, MappingProxyType(history), available)
+        if comparable_features is not None:
+            # Mismos cortes que las referencias estacionales y los modelos tabulares.
+            if target - 12 not in history or forecast_features(
+                context, origin, target, comparable_features, ()
+            ) is None:
+                skipped["sin_historial_comparable"] += 1
+                continue
+            usable = sum(
+                forecast_features(context, month - settings.horizon, month, comparable_features, ())
+                is not None for month in history
+            )
+            if usable < comparable_features.min_training_rows:
+                skipped["entrenamiento_comparable_insuficiente"] += 1
+                continue
         predictions = {}
         for model in models:
             prediction = model.forecast(context)

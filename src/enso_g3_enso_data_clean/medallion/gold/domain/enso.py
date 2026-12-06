@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import groupby, pairwise
 
-from enso_g3_enso_data_clean.domain.market_prices import (
+from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import (
     normalize_decimal,
     normalize_year,
 )

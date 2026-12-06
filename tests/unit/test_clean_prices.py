@@ -11,7 +11,7 @@ except ModuleNotFoundError:
 @unittest.skipIf(pd is None, "Requiere el extra analysis")
 class CleaningTest(unittest.TestCase):
     def test_outlier_bounds_use_only_prior_distinct_months_in_each_series(self):
-        from enso_g3_enso_data_clean.domain.modeling.preprocessing.outliers.market_prices import (
+        from enso_g3_enso_data_clean.medallion.gold.preprocessing.outliers.market_prices import (
             SERIES_FIELDS, TARGET, validate_price_outliers,
         )
 
@@ -26,7 +26,7 @@ class CleaningTest(unittest.TestCase):
         self.assertEqual(report["sin_evaluar"], 7)
 
     def test_model_columns_keep_publication_control_only_for_climate(self):
-        from enso_g3_enso_data_clean.domain.modeling.preprocessing.cleaning.model_columns import (
+        from enso_g3_enso_data_clean.medallion.gold.preprocessing.cleaning.model_columns import (
             validate_model_columns,
         )
 
@@ -39,7 +39,7 @@ class CleaningTest(unittest.TestCase):
         self.assertEqual(prices["columnas"]["extra"]["uso"], "revisar")
 
     def test_canton_requires_unique_compatible_evidence(self):
-        from enso_g3_enso_data_clean.domain.modeling.preprocessing.cleaning.market_prices import (
+        from enso_g3_enso_data_clean.medallion.gold.preprocessing.cleaning.market_prices import (
             FIELDS, clean_prices,
         )
 

@@ -16,8 +16,8 @@ from zipfile import BadZipFile, ZipFile
 
 from openpyxl import load_workbook
 
-from enso_g3_enso_data_clean.application.raw import RawFile, RawRecord
-from enso_g3_enso_data_clean.infrastructure.raw.sqlite import (
+from enso_g3_enso_data_clean.medallion.bronze.entities import RawFile, RawRecord
+from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sqlite import (
     create_bronze_tables,
     insert_raw_file,
 )

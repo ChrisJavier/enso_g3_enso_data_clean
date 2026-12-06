@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from enso_g3_enso_data_clean.domain.market_prices import MarketPrice, normalize_text
+from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import MarketPrice, normalize_text
 
 
 def geography_key(name: object) -> str | None:

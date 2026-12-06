@@ -6,11 +6,11 @@ from contextlib import closing
 from pathlib import Path
 from sqlite3 import Connection, connect
 
-from enso_g3_enso_data_clean.domain.market_price_dimensions import (
+from enso_g3_enso_data_clean.medallion.gold.domain.market_price_dimensions import (
     MarketPriceDimensions,
     geography_key,
 )
-from enso_g3_enso_data_clean.domain.market_prices import MONTH_NAMES, MarketPrice
+from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import MONTH_NAMES, MarketPrice
 
 
 def create_domain_dimensions(database: Path) -> None:

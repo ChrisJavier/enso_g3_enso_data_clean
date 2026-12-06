@@ -36,7 +36,7 @@ jobs:
           python -m pip install .
           python -m unittest discover -s tests
       - name: Ejecutar pipeline medallón
-        run: python -m enso_g3_enso_data_clean.main
+        run: python -m enso_g3_enso_data_clean.medallion.pipeline
       - name: Preparar y verificar la base publicable
         run: |
           python - <<'PY'

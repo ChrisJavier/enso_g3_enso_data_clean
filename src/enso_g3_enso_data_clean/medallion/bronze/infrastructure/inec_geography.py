@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
-from enso_g3_enso_data_clean.application.raw import RawFile, RawRecord
+from enso_g3_enso_data_clean.medallion.bronze.entities import RawFile, RawRecord
 
 GEOGRAPHY_SHEETS = ("PROVINCIAS", "CANTONES", "PARROQUIAS")
 

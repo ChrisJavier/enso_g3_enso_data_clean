@@ -8,7 +8,7 @@ from shutil import copyfileobj
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
-from enso_g3_enso_data_clean.application.raw import RawFile, RawRecord
+from enso_g3_enso_data_clean.medallion.bronze.entities import RawFile, RawRecord
 
 
 def download_roni(url: str, destination: Path) -> None:

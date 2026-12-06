@@ -5,7 +5,31 @@ from dataclasses import dataclass
 
 from enso_g3_enso_data_clean.application.ports.forecasting import Regressor
 from enso_g3_enso_data_clean.domain.forecast_features import FeatureSettings, forecast_features
-from enso_g3_enso_data_clean.domain.forecasting import ForecastContext
+from enso_g3_enso_data_clean.domain.forecasting import ForecastContext, MarketSeries
+
+
+def predictor_row(context, origin, target, settings, indices, include_enso):
+    features = forecast_features(context, origin, target, settings, indices)
+    if features is None:
+        return None
+    market, climate = features
+    return market + climate if include_enso else market
+
+
+@dataclass
+class PredictionModel:
+    version: str
+    series: MarketSeries
+    algorithm: str
+    indices: tuple[str, ...]
+    context: ForecastContext
+    settings: FeatureSettings
+    estimator: Regressor
+
+    def predict(self, context: ForecastContext) -> float | None:
+        row = predictor_row(context, context.origin_month, context.target_month,
+                            self.settings, self.indices, bool(self.indices))
+        return None if row is None else float(self.estimator.predict([row])[0])
 
 
 @dataclass(frozen=True)
@@ -20,6 +44,13 @@ class TabularForecaster:
         predictors = self._features(context, context.origin_month, context.target_month)
         if predictors is None:
             return None
+        regressor = self.fit(context)
+        if regressor is None:
+            return None
+        return float(regressor.predict([predictors])[0])
+
+    def fit(self, context: ForecastContext) -> Regressor | None:
+        """Ajusta el estimador con las etiquetas conocidas hasta el origen."""
         horizon = context.target_month - context.origin_month
         training, labels = [], []
         for target, observed in sorted(context.prices.items()):
@@ -35,15 +66,10 @@ class TabularForecaster:
 
         regressor = self.build_regressor()
         regressor.fit(training, labels)
-        return float(regressor.predict([predictors])[0])
+        return regressor
 
     def _features(
         self, context: ForecastContext, origin: int, target: int
     ) -> list[float] | None:
-        features = forecast_features(
-            context, origin, target, self.settings, self.climate_indices
-        )
-        if features is None:
-            return None
-        market, climate = features
-        return market + climate if self.include_enso else market
+        return predictor_row(context, origin, target, self.settings,
+                             self.climate_indices, self.include_enso)

@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from enso_g3_enso_data_clean.domain.market_prices import (
+from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import (
     PRODUCT_ALIASES,
     UPPERCASE_FIELDS,
     MarketPrice,

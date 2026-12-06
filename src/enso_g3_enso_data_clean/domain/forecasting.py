@@ -71,8 +71,7 @@ def enso_as_of(
         observation
         for observation in observations
         if observation.available_on is not None
-        and observation.available_on <= cutoff
-        and observation.window_end <= cutoff
+        and observation.window_end <= observation.available_on <= cutoff
         and observation.month <= origin
     )
 

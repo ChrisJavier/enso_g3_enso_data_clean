@@ -1,0 +1,780 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Pronóstico mensual de precios mayoristas SIPA",
+    "version": "2.1.0",
+    "description": "Servicio Flask de pronóstico mensual de precios mayoristas SIPA. Cada consulta selecciona un estimador local por mercado, producto, algoritmo, variante y mes de corte. El producto del piloto es Papa superchola, quintal de 100 libras. El mes objetivo sigue al corte del modelo. El entrenamiento se ejecuta por separado."
+  },
+  "paths": {
+    "/api/v1/predictions": {
+      "post": {
+        "operationId": "predictMarketPrice",
+        "summary": "Pronosticar o contrastar el precio de un mes",
+        "description": "El origen es el cierre del mes anterior a target_date. El algoritmo predeterminado es random_forest. Cada algoritmo dispone en el contrato de dos variantes con estimadores entrenados por separado. Omitir enso selecciona without_enso; incluir un objeto completo selecciona with_enso. Un objeto vacío, parcial o null es inválido. Los campos lag_1 y lag_2 representan los meses origen−1 y origen−2, respectivamente. Cada available_on debe estar entre el cierre del mes de observación y el cierre del mes de origen, inclusive. Los valores deben corresponder a las series climáticas usadas en el entrenamiento. Los dos primeros dígitos del cantón deben coincidir con el código provincial y la combinación debe resolver un único mercado configurado. Para un pronóstico histórico, usar únicamente precios y predictores disponibles hasta el origen y una versión del algoritmo y variante cuyo entrenamiento y selección de parámetros respeten ese corte. Devolver 409 si falta historial o una versión admisible. No sustituir la variante, completar ENSO en silencio ni usar datos posteriores. observed_price permite contrastar el pronóstico con el precio realizado.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictionRequest"
+              },
+              "examples": {
+                "sin_enso": {
+                  "summary": "Quito sin ENSO",
+                  "value": {
+                    "target_date": "2026-11-01",
+                    "province_code": "17",
+                    "canton_code": "1701",
+                    "product": "Papa superchola",
+                    "algorithm": "random_forest"
+                  }
+                },
+                "con_enso": {
+                  "summary": "Misma serie y algoritmo con ENSO (datos ilustrativos)",
+                  "value": {
+                    "target_date": "2026-11-01",
+                    "province_code": "17",
+                    "canton_code": "1701",
+                    "product": "Papa superchola",
+                    "algorithm": "random_forest",
+                    "enso": {
+                      "lag_1": {
+                        "month": "2026-09",
+                        "nino_1_2_c": 0.4,
+                        "nino_3_4_c": 0.2,
+                        "available_on": "2026-10-15"
+                      },
+                      "lag_2": {
+                        "month": "2026-08",
+                        "nino_1_2_c": 0.3,
+                        "nino_3_4_c": 0.1,
+                        "available_on": "2026-09-15"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Predicción del modelo seleccionado para el mes objetivo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prediction"
+                },
+                "examples": {
+                  "sin_enso": {
+                    "summary": "Quito, noviembre de 2026 con el Random Forest local. El identificador de versión es ilustrativo.",
+                    "value": {
+                      "province_code": "17",
+                      "canton_code": "1701",
+                      "product": "Papa superchola",
+                      "market_name": "QUITO MMQ-EP",
+                      "source": "SIPA",
+                      "algorithm": "random_forest",
+                      "variant": "without_enso",
+                      "model_version": "ejemplo-rf-sin-enso-202610",
+                      "training_end_month": "2026-10",
+                      "origin_month": "2026-10",
+                      "target_month": "2026-11",
+                      "unit": "USD/kg",
+                      "predicted_price": 0.561,
+                      "observed_price": null
+                    }
+                  },
+                  "con_enso": {
+                    "summary": "Respuesta ilustrativa con ENSO; el importe es simulado",
+                    "value": {
+                      "province_code": "17",
+                      "canton_code": "1701",
+                      "product": "Papa superchola",
+                      "market_name": "QUITO MMQ-EP",
+                      "source": "SIPA",
+                      "algorithm": "random_forest",
+                      "variant": "with_enso",
+                      "model_version": "ejemplo-rf-con-enso-202610",
+                      "training_end_month": "2026-10",
+                      "origin_month": "2026-10",
+                      "target_month": "2026-11",
+                      "unit": "USD/kg",
+                      "predicted_price": 0.592,
+                      "observed_price": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo vacío o JSON mal formado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_json"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "error": {
+                    "summary": "Error",
+                    "value": {
+                      "code": "invalid_json",
+                      "message": "Cuerpo vacío o JSON mal formado."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No hay una serie admitida para la combinación de provincia, cantón y producto.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_series"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "error": {
+                    "summary": "Error",
+                    "value": {
+                      "code": "unsupported_series",
+                      "message": "No hay una serie admitida para la combinación de provincia, cantón y producto."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Serie conocida con historial insuficiente o sin versión entrenada de la variante solicitada admisible para el corte.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "insufficient_history",
+                        "model_not_available_for_cutoff"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "historial": {
+                    "value": {
+                      "code": "insufficient_history",
+                      "message": "Faltan observaciones para los rezagos."
+                    }
+                  },
+                  "corte": {
+                    "value": {
+                      "code": "model_not_available_for_cutoff",
+                      "message": "No hay modelo para esa variante y corte."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type distinto de application/json.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "error": {
+                    "summary": "Error",
+                    "value": {
+                      "code": "unsupported_media_type",
+                      "message": "Content-Type distinto de application/json."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Solicitud inválida: fecha inexistente, códigos incompatibles, campos faltantes o ENSO parcial, de meses incorrectos o publicado después del origen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request",
+                        "invalid_geography",
+                        "invalid_enso"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "error": {
+                    "summary": "Error",
+                    "value": {
+                      "code": "invalid_request",
+                      "message": "Solicitud inválida: fecha inexistente, códigos incompatibles, campos faltantes o ENSO parcial, de meses incorrectos o publicado después del origen."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Artefacto registrado para el corte pero temporalmente inaccesible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "model_unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "error": {
+                    "summary": "Error",
+                    "value": {
+                      "code": "model_unavailable",
+                      "message": "Artefacto registrado para el corte pero temporalmente inaccesible."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/predictions/without-enso": {
+      "get": {
+        "operationId": "predictWithoutEnso",
+        "summary": "Consultar el modelo sin ENSO",
+        "description": "Un parámetro por campo, sin cuerpo. El modelo debe estar preparado para el mes anterior al objetivo. Se rechaza el parámetro enso. Los parámetros desconocidos o repetidos producen 422.",
+        "parameters": [
+          {
+            "name": "target_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Date",
+              "description": "Fecha del mes que se quiere pronosticar. Cualquier día del mismo mes identifica el mismo pronóstico mensual."
+            },
+            "example": "2026-11-01"
+          },
+          {
+            "name": "province_code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{2}$"
+            },
+            "example": "17"
+          },
+          {
+            "name": "canton_code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{4}$"
+            },
+            "example": "1701"
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S",
+              "description": "Nombre canónico del producto del catálogo. En el piloto: Papa superchola."
+            },
+            "example": "Papa superchola"
+          },
+          {
+            "name": "algorithm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Algorithm",
+              "default": "random_forest"
+            },
+            "example": "random_forest"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Predicción para la variante without_enso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Prediction"
+                    },
+                    {
+                      "properties": {
+                        "variant": {
+                          "const": "without_enso"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "examples": {
+                  "sin_enso": {
+                    "summary": "Quito, noviembre de 2026 con el Random Forest local. El identificador de versión es ilustrativo.",
+                    "value": {
+                      "province_code": "17",
+                      "canton_code": "1701",
+                      "product": "Papa superchola",
+                      "market_name": "QUITO MMQ-EP",
+                      "source": "SIPA",
+                      "algorithm": "random_forest",
+                      "variant": "without_enso",
+                      "model_version": "ejemplo-rf-sin-enso-202610",
+                      "training_end_month": "2026-10",
+                      "origin_month": "2026-10",
+                      "target_month": "2026-11",
+                      "unit": "USD/kg",
+                      "predicted_price": 0.561,
+                      "observed_price": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/paths/~1api~1v1~1predictions/post/responses/404"
+          },
+          "409": {
+            "$ref": "#/paths/~1api~1v1~1predictions/post/responses/409"
+          },
+          "422": {
+            "$ref": "#/paths/~1api~1v1~1predictions/post/responses/422"
+          },
+          "503": {
+            "$ref": "#/paths/~1api~1v1~1predictions/post/responses/503"
+          }
+        }
+      }
+    },
+    "/api/v1/predictions/with-enso": {
+      "get": {
+        "operationId": "predictWithEnso",
+        "summary": "Consultar el modelo con ENSO",
+        "description": "Un parámetro por campo, sin cuerpo. El modelo debe estar preparado para el mes anterior al objetivo. Codifica enso como un objeto JSON en la cadena de consulta. Los parámetros desconocidos o repetidos producen 422.",
+        "parameters": [
+          {
+            "name": "target_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Date",
+              "description": "Fecha del mes que se quiere pronosticar. Cualquier día del mismo mes identifica el mismo pronóstico mensual."
+            },
+            "example": "2026-11-01"
+          },
+          {
+            "name": "province_code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{2}$"
+            },
+            "example": "17"
+          },
+          {
+            "name": "canton_code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{4}$"
+            },
+            "example": "1701"
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S",
+              "description": "Nombre canónico del producto del catálogo. En el piloto: Papa superchola."
+            },
+            "example": "Papa superchola"
+          },
+          {
+            "name": "algorithm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Algorithm",
+              "default": "random_forest"
+            },
+            "example": "random_forest"
+          },
+          {
+            "name": "enso",
+            "in": "query",
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Enso"
+                },
+                "example": {
+                  "lag_1": {
+                    "month": "2026-09",
+                    "nino_1_2_c": 0.4,
+                    "nino_3_4_c": 0.2,
+                    "available_on": "2026-10-15"
+                  },
+                  "lag_2": {
+                    "month": "2026-08",
+                    "nino_1_2_c": 0.3,
+                    "nino_3_4_c": 0.1,
+                    "available_on": "2026-09-15"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Predicción para la variante with_enso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Prediction"
+                    },
+                    {
+                      "properties": {
+                        "variant": {
+                          "const": "with_enso"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "examples": {
+                  "con_enso": {
+                    "summary": "Respuesta ilustrativa con ENSO; el importe es simulado",
+                    "value": {
+                      "province_code": "17",
+                      "canton_code": "1701",
+                      "product": "Papa superchola",
+                      "market_name": "QUITO MMQ-EP",
+                      "source": "SIPA",
+                      "algorithm": "random_forest",
+                      "variant": "with_enso",
+                      "model_version": "ejemplo-rf-con-enso-202610",
+                      "training_end_month": "2026-10",
+                      "origin_month": "2026-10",
+                      "target_month": "2026-11",
+                      "unit": "USD/kg",
+                      "predicted_price": 0.592,
+                      "observed_price": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/paths/~1api~1v1~1predictions/post/responses/404"
+          },
+          "409": {
+            "$ref": "#/paths/~1api~1v1~1predictions/post/responses/409"
+          },
+          "422": {
+            "$ref": "#/paths/~1api~1v1~1predictions/post/responses/422"
+          },
+          "503": {
+            "$ref": "#/paths/~1api~1v1~1predictions/post/responses/503"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Month": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+      },
+      "Date": {
+        "type": "string",
+        "format": "date",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      },
+      "Algorithm": {
+        "type": "string",
+        "enum": [
+          "random_forest",
+          "xgboost"
+        ]
+      },
+      "EnsoMonth": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "month",
+          "nino_1_2_c",
+          "nino_3_4_c",
+          "available_on"
+        ],
+        "properties": {
+          "month": {
+            "$ref": "#/components/schemas/Month"
+          },
+          "nino_1_2_c": {
+            "type": "number",
+            "description": "Anomalía mensual Niño 1+2 en °C."
+          },
+          "nino_3_4_c": {
+            "type": "number",
+            "description": "Anomalía mensual Niño 3.4 en °C."
+          },
+          "available_on": {
+            "$ref": "#/components/schemas/Date",
+            "description": "Fecha en que ambos valores estaban disponibles, usando la más tardía si difieren."
+          }
+        }
+      },
+      "Enso": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lag_1",
+          "lag_2"
+        ],
+        "properties": {
+          "lag_1": {
+            "$ref": "#/components/schemas/EnsoMonth"
+          },
+          "lag_2": {
+            "$ref": "#/components/schemas/EnsoMonth"
+          }
+        }
+      },
+      "PredictionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target_date",
+          "province_code",
+          "canton_code",
+          "product"
+        ],
+        "properties": {
+          "target_date": {
+            "$ref": "#/components/schemas/Date",
+            "description": "Fecha del mes que se quiere pronosticar. Cualquier día del mismo mes identifica el mismo pronóstico mensual."
+          },
+          "province_code": {
+            "type": "string",
+            "pattern": "^[0-9]{2}$"
+          },
+          "canton_code": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$"
+          },
+          "product": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Nombre canónico del producto del catálogo. En el piloto: Papa superchola."
+          },
+          "algorithm": {
+            "$ref": "#/components/schemas/Algorithm",
+            "default": "random_forest"
+          },
+          "enso": {
+            "$ref": "#/components/schemas/Enso",
+            "description": "Su presencia selecciona el modelo con ENSO. Al omitirlo se selecciona el modelo sin ENSO. Ambos rezagos deben ser completos."
+          }
+        }
+      },
+      "Prediction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "province_code",
+          "canton_code",
+          "product",
+          "market_name",
+          "source",
+          "algorithm",
+          "variant",
+          "model_version",
+          "training_end_month",
+          "origin_month",
+          "target_month",
+          "unit",
+          "predicted_price",
+          "observed_price"
+        ],
+        "properties": {
+          "province_code": {
+            "type": "string",
+            "pattern": "^[0-9]{2}$"
+          },
+          "canton_code": {
+            "type": "string",
+            "pattern": "^[0-9]{4}$"
+          },
+          "product": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Nombre canónico del producto del catálogo. En el piloto: Papa superchola."
+          },
+          "market_name": {
+            "type": "string",
+            "description": "Mercado SIPA de referencia de la serie."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "SIPA"
+            ]
+          },
+          "algorithm": {
+            "$ref": "#/components/schemas/Algorithm"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "with_enso",
+              "without_enso"
+            ]
+          },
+          "model_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "training_end_month": {
+            "$ref": "#/components/schemas/Month"
+          },
+          "origin_month": {
+            "$ref": "#/components/schemas/Month"
+          },
+          "target_month": {
+            "$ref": "#/components/schemas/Month"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "USD/kg"
+            ]
+          },
+          "predicted_price": {
+            "type": "number",
+            "description": "Precio medio mensual por kilogramo, redondeado a tres decimales."
+          },
+          "observed_price": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Precio realizado de la misma serie si está registrado. Se consulta después de generar el pronóstico para poder contrastarlo."
+          }
+        }
+      }
+    }
+  }
+}

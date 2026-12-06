@@ -8,15 +8,15 @@ from operator import attrgetter
 from pathlib import Path
 from sqlite3 import Connection, Row, connect
 
-from enso_g3_enso_data_clean.application.use_cases.market_prices import (
+from enso_g3_enso_data_clean.medallion.gold.application.market_prices import (
     MarketPriceExtraction,
     normalize_market_prices,
 )
-from enso_g3_enso_data_clean.domain.market_price_dimensions import (
+from enso_g3_enso_data_clean.medallion.gold.domain.market_price_dimensions import (
     MarketPriceDimensions,
     MarketPriceFact,
 )
-from enso_g3_enso_data_clean.domain.market_prices import PRODUCT_ALIASES, MarketPrice, normalize_prefix
+from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import PRODUCT_ALIASES, MarketPrice, normalize_prefix
 
 PRICE_COLUMNS = tuple(field.name for field in fields(MarketPriceFact))
 PRICE_VALUES = attrgetter(*PRICE_COLUMNS)

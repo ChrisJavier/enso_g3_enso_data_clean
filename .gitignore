@@ -29,3 +29,6 @@ dist/
 /data/raw/src/inec/cge_2025.zip
 /data/raw/src/noaa/roni.txt
 /data/modeling/cleaning/
+/data/modeling/models/
+/model/*/*.pkl
+/model/api/

@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from enso_g3_enso_data_clean.domain.market_prices import PRODUCT_ALIASES
+from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import PRODUCT_ALIASES
 
 MARKET = ["prefix", "market_type", "market_name"]
 GEO = ["catalog_year", "province_code", "province", "canton_code", "canton"]
