@@ -88,6 +88,18 @@ python -m enso_g3_enso_data_clean.main
 
 # Ejecucion
 
+## Base SQLite en GitHub Releases
+
+El flujo **Publicar base SQLite** se ejecuta al actualizar el pipeline en
+`main` o manualmente desde **Actions → Publicar base SQLite → Run workflow**.
+Reconstruye la base con las fuentes configuradas, valida las tablas y sus
+referencias, y publica el archivo SQLite con su suma SHA-256.
+
+- [Descargar la última base SQLite](https://github.com/ChrisJavier/enso_g3_enso_data_clean/releases/latest/download/fp_pg3_medallon.sqlite)
+- [Descargar la suma SHA-256](https://github.com/ChrisJavier/enso_g3_enso_data_clean/releases/latest/download/fp_pg3_medallon.sqlite.sha256)
+
+## Ejecución local
+
 ´cmd´
 set "PYTHONPATH=src"
 set "PYTHON_SIPA=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"

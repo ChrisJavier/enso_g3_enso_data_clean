@@ -1,0 +1,120 @@
+name: Publicar base SQLite
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-database.yml"
+      - "config/**"
+      - "src/**"
+      - "tests/**"
+      - "pyproject.toml"
+
+permissions: {}
+
+concurrency:
+  group: publish-database-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Construir y validar SQLite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Instalar y probar
+        run: |
+          python -m pip install .
+          python -m unittest discover -s tests
+      - name: Ejecutar pipeline medallón
+        run: python -m enso_g3_enso_data_clean.main
+      - name: Preparar y verificar la base publicable
+        run: |
+          python - <<'PY'
+          from configparser import ConfigParser
+          from contextlib import closing
+          from pathlib import Path
+          from sqlite3 import connect
+
+          config = ConfigParser()
+          config.read("config/sipa.ini", encoding="utf-8")
+          source = Path(config["sqlite"]["path"]).resolve()
+          output = Path("dist/fp_pg3_medallon.sqlite")
+          output.parent.mkdir(exist_ok=True)
+
+          with closing(connect(f"{source.as_uri()}?mode=ro", uri=True)) as original:
+              with closing(connect(output)) as copy:
+                  original.backup(copy)
+
+          tables = (
+              "raw_files", "raw_records", "tool_sipa_prices",
+              "tool_inec_geography", "tool_noaa_roni", "dom_market_prices",
+              "dom_dim_time", "dom_dim_province", "dom_dim_canton",
+              "dom_dim_parish", "dom_dim_enso",
+          )
+          with closing(connect(f"{output.resolve().as_uri()}?mode=ro", uri=True)) as db:
+              if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                  raise SystemExit("La base SQLite no pasó la comprobación de integridad.")
+              if db.execute("PRAGMA foreign_key_check").fetchone():
+                  raise SystemExit("La base SQLite contiene referencias inválidas.")
+              for table in tables:
+                  count = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                  if not count:
+                      raise SystemExit(f"La tabla {table} está vacía.")
+                  print(f"{table}: {count} filas")
+              total, with_time = db.execute(
+                  "SELECT COUNT(*), COUNT(time_id) FROM dom_market_prices"
+              ).fetchone()
+              if total != with_time:
+                  raise SystemExit("Hay precios sin referencia a la dimensión de tiempo.")
+          PY
+          cd dist
+          sha256sum fp_pg3_medallon.sqlite > fp_pg3_medallon.sqlite.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: base-sqlite
+          path: |
+            dist/fp_pg3_medallon.sqlite
+            dist/fp_pg3_medallon.sqlite.sha256
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    name: Publicar en GitHub Releases
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: base-sqlite
+          path: dist
+      - name: Verificar SHA-256
+        working-directory: dist
+        run: sha256sum --check fp_pg3_medallon.sqlite.sha256
+      - name: Publicar versión de la base
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="database-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" \
+            dist/fp_pg3_medallon.sqlite \
+            dist/fp_pg3_medallon.sqlite.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Base SQLite $tag" \
+            --notes "Base medallón de precios SIPA, geografía INEC e índice RONI de NOAA CPC. Commit: $GITHUB_SHA." \
+            --latest
