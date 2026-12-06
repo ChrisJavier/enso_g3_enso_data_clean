@@ -18,7 +18,3 @@ dist/
 .env.*
 !.env.example
 
-# Local data; keep directory markers
-/data/**
-!/data/**/
-!/data/**/.gitkeep
