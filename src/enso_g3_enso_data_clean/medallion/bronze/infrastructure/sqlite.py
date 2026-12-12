@@ -1,10 +1,11 @@
 """Persistencia de archivos y registros de Bronce en SQLite."""
 
+from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
-from sqlite3 import connect
+from sqlite3 import Connection, connect
 
-from enso_g3_enso_data_clean.medallion.bronze.entities import RawFile
+from enso_g3_enso_data_clean.medallion.bronze.entities import RawFile, RawRecord
 
 
 def create_bronze_tables(database: Path) -> None:
@@ -61,29 +62,32 @@ def insert_raw_file(database: Path, raw_file: RawFile) -> int:
                 raw_file.received_at.isoformat() if raw_file.received_at else None,
             ),
         )
-        rows = (
-            (
-                record.record_id,
-                record.file_id,
-                record.sheet_name,
-                record.page_number,
-                record.row_number,
-                record.payload_json,
-                record.extracted_at.isoformat(),
-                record.extraction_method,
-                record.extraction_status,
-            )
-            for record in raw_file.records
-        )
-        cursor = connection.executemany(
-            """
-            INSERT INTO raw_records (
-                record_id, file_id, sheet_name, page_number, row_number,
-                payload_json, extracted_at, extraction_method, extraction_status
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(record_id) DO NOTHING
-            """,
-            rows,
-        )
-        return cursor.rowcount
+        return insert_raw_records(connection, raw_file.records)
+
+
+def insert_raw_records(connection: Connection, records: Iterable[RawRecord], *, refresh: bool = False) -> int:
+    """Escribe en la transacción del llamador y cuenta las filas nuevas o modificadas."""
+    conflict = "DO NOTHING"
+    if refresh:
+        conflict = """
+            DO UPDATE SET payload_json=excluded.payload_json,
+                          extraction_status=excluded.extraction_status,
+                          extracted_at=excluded.extracted_at
+            WHERE raw_records.file_id=excluded.file_id
+              AND raw_records.extraction_method=excluded.extraction_method
+              AND (raw_records.payload_json<>excluded.payload_json
+                   OR raw_records.extraction_status<>excluded.extraction_status)
+        """
+    rows = (
+        (record.record_id, record.file_id, record.sheet_name, record.page_number, record.row_number,
+         record.payload_json, record.extracted_at.isoformat(), record.extraction_method, record.extraction_status)
+        for record in records
+    )
+    return connection.executemany(
+        """
+        INSERT INTO raw_records (
+            record_id, file_id, sheet_name, page_number, row_number,
+            payload_json, extracted_at, extraction_method, extraction_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(record_id) """ + conflict, rows,
+    ).rowcount

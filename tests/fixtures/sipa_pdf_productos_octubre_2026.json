@@ -1,0 +1,16 @@
+{
+  "member_suffix": "/2026/10_octubre.pdf",
+  "sha256": "a3866f2c46b8b05796081289368a1b1ca7965364a7b4cd66713f350a9d264e9d",
+  "provinces": ["AZUAY", "GUAYAS", "PICHINCHA"],
+  "labels": {"limon":"limon sutil", "papa":"papa super chola", "arroz":"arroz pilado natural grano largo", "pimiento":"pimiento"},
+  "samples": [
+    {"period":"primera","page":3,"product":"limon","values":["39.25/40.00","-/-","33.25/28.00"]},
+    {"period":"primera","page":3,"product":"papa","values":["33.13/30.00","33.09/30.50","27.56/27.00"]},
+    {"period":"primera","page":4,"product":"arroz","values":["47.42/49.67","34.36/46.50","54.63/58.56"]},
+    {"period":"primera","page":3,"product":"pimiento","values":["17.88/15.67","30.43/29.67","13.59/14.89"]},
+    {"period":"segunda","page":1,"product":"limon","values":["39.25/36.63","-/-","33.25/26.00"]},
+    {"period":"segunda","page":1,"product":"papa","values":["33.13/31.50","33.09/30.75","27.56/27.08"]},
+    {"period":"segunda","page":2,"product":"arroz","values":["47.42/58.50","34.36/47.75","54.63/61.54"]},
+    {"period":"segunda","page":1,"product":"pimiento","values":["17.88/16.88","30.43/28.92","13.59/13.25"]}
+  ]
+}

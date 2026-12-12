@@ -87,7 +87,7 @@ En SQLite, `dom_market_prices` referencia las dimensiones de tiempo, provincia
 y cantón mediante claves foráneas. La vista `dom_market_prices_detail` expone el
 año, el mes y los nombres de ubicación para consultas.
 
-El punto de entrada es `enso_g3_enso_data_clean.medallion.pipeline`. Registra en la tupla
+El punto de entrada es `enso_g3_enso_data_clean.medallion.pipeline`. Registra en la lista
 `steps` de `main()` las funciones de los casos de uso que deban ejecutarse y
 colócalas en el orden requerido. Cada paso debe ser una función sin argumentos;
 los casos de uso pueden coordinarse con sus puertos para acceder a archivos o
@@ -312,15 +312,114 @@ La ruta y la suma SHA-256 de esa edición están en `config/inec_geography.ini`.
 
 ## Ejecución local
 
-´cmd´
-set "PYTHONPATH=src"
-set "PYTHON_SIPA=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+Desde CMD, en la raíz del repositorio y con tu entorno Python activo, instala el proyecto. Para el OCR, coloca el modelo español en `.venv\tessdata\spa.traineddata` antes de la primera ejecución. [Descargar el modelo de Tesseract](https://github.com/tesseract-ocr/tessdata_best/raw/refs/heads/main/spa.traineddata)
 
-cd /d "%USERPROFILE%\Downloads\Repositories\enso_g3_enso_data_clean"
-set "PYTHON_SIPA=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+```cmd
+python -m pip install -e .
+enso-clean
+```
 
-"%PYTHON_SIPA%" -m pip install -e .
-"%PYTHON_SIPA%" -m enso_g3_enso_data_clean.medallion.pipeline
+### Reportes de precios del INEC de 2014 en Bronce, Tool y Domain
+
+La sección `[inec_price_reports]` de `config/sipa.ini` indica el ZIP y la fuente. Al ejecutar `enso-clean`, cada archivo SPSS del ZIP se registra en `raw_files` con su nombre y SHA-256. Cada caso se guarda en `raw_records` con su posición original desde 1. El JSON conserva las columnas en orden, los valores, el nombre del ZIP, la ruta del miembro, las etiquetas y los formatos SPSS. Las fechas numéricas conservan el valor SPSS y su formato. Las fechas de texto conservan la cadena de origen.
+
+El mismo pipeline proyecta los tres reportes en `tool_inec_prices`. Cada fila conserva su `raw_record_id` y su `report_filename`. Las fechas numéricas SPSS y las fechas de texto tienen columnas independientes. Los precios por presentación, por unidad y por kg conservan sus campos de origen. Las columnas ausentes en un diseño quedan en NULL. Una corrección en Bronce actualiza la fila correspondiente en Tool.
+
+Para consultar la carga por reporte en Tool:
+
+```sql
+SELECT report_filename, COUNT(*) AS casos
+FROM tool_inec_prices
+GROUP BY report_filename;
+```
+
+Después de preparar las dimensiones, `enso-clean` publica los precios mensuales en `dom_market_prices` con el prefijo `INEC_2014`. Usa la fecha de investigación y da igual peso a cada día con cotización positiva por mercado, producto y presentación. Una repetición idéntica aporta una sola cotización. Un día con lecturas contradictorias de la misma serie queda fuera del promedio. Los precios por presentación y por kg se calculan por separado.
+
+El reporte organizado por bloques aporta USD/kg cuando la unidad impresa es kg. El mercado se toma del encabezado anterior dentro de la misma versión del archivo. La geografía se resuelve con el catálogo INEC y, para los bloques, con la correspondencia inequívoca del nombre de mercado en el reporte detallado. El reporte por toma permanece en Tool porque carece de fecha. El log identifica las filas utilizadas y los motivos de exclusión.
+
+### Boletines PDF del SIPA en Bronce, Tool y Domain
+
+El pipeline carga primero el Excel de mercados y después los boletines de los ZIP de `data/raw/src/sipa_pdf/` en la misma base SQLite. Con la sección `[sipa_pdf]` activa, `enso-clean` también carga `tool_sipa_pdf_prices` desde las filas de precios de Bronce. La tabla conserva ambos encabezados y precios como texto, los guiones y los estados de lectura y período. Cada `raw_record_id` identifica una fila de Bronce y permite consultar su PDF, página, posición y evidencia OCR. Una corrección en Bronce actualiza la misma fila de Tool en la siguiente carga.
+
+En `config/sipa.ini`, la sección `[sipa_pdf]` define la carpeta y el patrón de los ZIP, el número de procesos y el directorio `tessdata`. Una ruta de `tessdata` activa el OCR para las tablas rasterizadas que detecte el extractor. Un valor vacío selecciona la extracción de texto nativo. Si se interrumpe la carga, vuelve a ejecutar `enso-clean` para completar las páginas pendientes.
+
+Cada PDF queda identificado en `raw_files` con la fuente `sipa_pdf`, su nombre y SHA-256. Cada página tiene un registro en `raw_records` con el método `pymupdf_native`, su número desde 1, el ZIP, la ruta interna y el texto nativo. Las palabras conservan sus coordenadas, bloque, línea y posición. El campo `images` describe las imágenes del PDF. El estado `no_text` identifica las páginas sin texto nativo.
+
+En la misma carga, `enso-clean` guarda en `raw_records` una fila con el método `sipa_pdf_price` por cada renglón extraído de limón, papa, arroz o pimiento. La fila referencia el PDF, la página y su posición dentro del panel provincial. El JSON conserva la variedad y presentación impresas, la quincena, los encabezados de las dos columnas, ambos precios y los guiones. Las lecturas dudosas conservan sus estados y la evidencia del OCR cuando está disponible. Al repetir la carga con los mismos datos se conservan los identificadores y fechas de extracción.
+
+```sql
+SELECT f.filename, r.page_number, json_extract(r.payload_json, '$.provincia') AS provincia,
+       json_extract(r.payload_json, '$.producto') AS producto,
+       json_extract(r.payload_json, '$.anterior') AS anterior,
+       json_extract(r.payload_json, '$.actual') AS actual,
+       r.extraction_status, json_extract(r.payload_json, '$.estado_periodo') AS estado_periodo
+FROM raw_records AS r JOIN raw_files AS f USING (file_id)
+WHERE r.extraction_method = 'sipa_pdf_price'
+ORDER BY f.filename, r.page_number, provincia, r.row_number;
+```
+
+#### Precio mensual de los boletines en Domain
+
+`enso-clean` lee `tool_sipa_pdf_prices` después de cargar el catálogo INEC. Publica en `dom_market_prices` una fila con prefijo `SIPA_PDF` por mes, provincia, variedad y presentación. El campo `avg_price_usd` expresa USD por la presentación indicada. El precio por kg, la cantidad, el cantón y el mercado específico quedan en NULL porque los boletines presentan paneles provinciales y pesos habitualmente aproximados.
+
+1. Se considera la columna de precio actual de las filas con lectura `candidato`, período `coincide`, valor numérico positivo y presentación reconocida. La columna anterior sirve de referencia histórica. Los guiones indican ausencia de cotización.
+2. Se normalizan las grafías del producto y del envase antes de agrupar. Los pesos distintos conservan series distintas. Las equivalencias OCR de quintales y mallas se contrastaron con renglones impresos de 2016, 2018 y 2024.
+3. La columna rotulada con el mes completo en el boletín de segunda quincena se toma como cierre mensual. Por ejemplo, para la papa superchola de Azuay en enero de 2022, el avance fue 33,00 y el cierre fue 31,80. Febrero vuelve a mostrar 31,80 como precio anterior de enero.
+4. Cuando falta un cierre y existen dos cotizaciones quincenales válidas, se calcula `(Q1 + Q2) / 2`, con igual peso y hasta tres decimales. La primera quincena admite el nombre del mes o el sufijo Q1. Para la segunda se requiere el sufijo Q2. Cada quincena aporta una observación aunque su precio coincida con el de la otra.
+5. Las reimpresiones con igual valor en el mismo período se cuentan una vez. Si discrepan dos cierres, o dos lecturas de la misma quincena necesaria para el promedio, la serie queda pendiente. También queda pendiente si sólo hay una quincena válida. Bronce y Tool conservan las lecturas para revisión.
+
+El log informa cierres, promedios de dos quincenas, reimpresiones y exclusiones. Una corrección en Tool actualiza el mismo registro mensual o lo retira si deja de cumplir la regla. La vista `dom_market_prices_detail` permite consultar los nombres y las fechas.
+
+```sql
+SELECT year, month, province, prod_name, packaging, avg_price_usd
+FROM dom_market_prices_detail
+WHERE prefix = 'SIPA_PDF'
+ORDER BY year, month, province, prod_name, packaging;
+```
+
+#### Comparación con el Excel de mercados antes de entrenar
+
+Desde la raíz del repositorio, `python scripts/compare_sipa_pdf_excel.py` genera `data/modeling/evaluation/conciliacion_pdf_excel.csv` con una fila por precio mensual del PDF. Cruza mes, provincia, variedad, envase, peso y unidad. El quintal del PDF corresponde a un quintal de 100 libras del Excel. Para los sacos y las mallas usa el peso indicado en el boletín.
+
+La comparación usa USD por presentación y la precisión del Excel conservada en `tool_sipa_prices`. Clasifica como exacta la igualdad con al menos un precio del Excel y distingue la igualdad sólo al centavo (redondeo decimal de mitades hacia arriba), los precios diferentes y la falta de contraparte. El CSV incluye todos los mercados candidatos, sus importes e identificadores de Bronce, y una segunda clasificación restringida al canal mayorista.
+
+Los modelos actuales entrenan con series de mercado y cantón en USD/kg. Los boletines aportan precios provinciales por presentación. Una coincidencia al centavo entre fuentes permite contrastar la cotización de un mercado con la de su provincia.
+
+#### Control de calidad de la extracción PDF
+
+El piloto compara el primer y el último boletín mensual de cada ZIP con una transcripción visual independiente de los valores. La muestra comprende las primeras cinco filas de la tabla de perecederos de Azuay, Guayas y Pichincha en la primera página de cada PDF. Para acreditar un precio deben coincidir producto, provincia, quincena, columna y valor con sus decimales. Las dos celdas impresas con guion se evalúan aparte.
+
+El umbral se aplica por PDF y por métrica sobre las filas de referencia. Un archivo queda `aprobado` cuando alcanza al menos el 90 % tanto de filas recuperadas como de precios exactos. Un archivo medido que falla cualquiera de los mínimos queda en `revision`. Un archivo sin referencia suficiente queda `sin_evaluar`. El validador guarda el estado individual en `data/raw/interim/sipa_pdf/calidad.json` y devuelve un código distinto de cero mientras quede algún PDF en revisión o sin evaluar.
+
+| Boletín | Filas recuperadas | Precios correctos |
+|---|---:|---:|
+| Enero de 2016 | 15/15 | 30/30 |
+| Diciembre de 2019 | 14/15 | 27/30 |
+| Enero de 2020 | 15/15 | 29/30 |
+| Diciembre de 2024 | 13/15 | 24/30 |
+| Enero de 2025 | 15/15 | 30/30 |
+| Octubre de 2026 | 14/15 | 24/28 |
+| **Total** | **86/90** | **164/178** |
+
+Se utilizó PyMuPDF 1.28.2 con OCR parcial en español a 300 ppp. Bronce conserva las palabras nativas en `words` y añade `table_words` cuando se activa OCR por la presencia de una imagen extensa con poco texto nativo. Los resultados de la muestra corresponden a estos seis recortes. Diciembre de 2024 y octubre de 2026 quedan por debajo del umbral de precios por boletín.
+
+Para reproducir el piloto desde CMD, guarda [el modelo español de Tesseract](https://github.com/tesseract-ocr/tessdata_best/blob/main/spa.traineddata) en `.venv\tessdata\spa.traineddata` (SHA-256 utilizado: `e2c1ffdad8b30f26c45d4017a9183d3a7f9aa69e59918be4f88b126fac99ab2c`):
+
+```cmd
+python scripts\validate_sipa_pdf.py --tessdata .venv\tessdata
+```
+
+#### Revisión de limón, papa, arroz y pimiento
+
+El script de revisión lee las páginas disponibles en Bronce y genera `data/raw/interim/sipa_pdf/productos_prioritarios.jsonl`. Cada candidato conserva el archivo, página, provincia, quincena, variedad, presentación y las dos columnas de precio tal como se leyeron. El control visual de octubre de 2026 compara ambos precios por presentación y verifica los guiones por separado. El estado `candidato` indica un formato de precio reconocible. En Tool se pueden consultar las marcas de revisión en `reading_status` y `period_status`.
+
+Para revisar los cuatro productos después de la carga, ejecuta por separado:
+
+```cmd
+python scripts\review_sipa_pdf_products.py --tessdata .venv\tessdata
+```
+
+La revisión genera también `data/raw/interim/sipa_pdf/cobertura_productos.json`. Por PDF detalla las páginas leídas por cada método, las filas por familia y los formatos pendientes. El control de Azuay contrasta las cuatro filas de las páginas 1 y 2 con una transcripción visual del primer boletín impreso. Para octubre de 2026 el control incluye ambas quincenas y las tres provincias. La aprobación de una muestra exige al menos 90 % de filas correctas y 90 % de precios numéricos correctos. Los guiones impresos se cuentan por separado.
 
 ### Limpieza de la tabla analítica
 

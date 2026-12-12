@@ -7,6 +7,9 @@ on:
     paths:
       - ".github/workflows/publish-database.yml"
       - "config/**"
+      - "data/raw/src/sipa_pdf/**"
+      - "data/raw/src/mmamb/**"
+      - "data/raw/src/inec/*.zip"
       - "src/**"
       - "tests/**"
       - "pyproject.toml"
@@ -21,7 +24,7 @@ jobs:
   build:
     name: Construir y validar SQLite
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 180
     permissions:
       contents: read
     steps:
@@ -35,7 +38,30 @@ jobs:
         run: |
           python -m pip install .
           python -m unittest discover -s tests
+      - name: Preparar modelo español de OCR para Bronce
+        run: |
+          python - <<'PY'
+          from configparser import ConfigParser
+          from hashlib import sha256
+          from pathlib import Path
+          from urllib.request import urlopen
+
+          config = ConfigParser()
+          config.read("config/sipa.ini", encoding="utf-8")
+          directory = config.get("sipa_pdf", "tessdata", fallback="").strip()
+          if directory:
+              url = config["sipa_pdf"]["tessdata_url"]
+              with urlopen(url, timeout=60) as response:
+                  model = response.read()
+              if sha256(model).hexdigest() != config["sipa_pdf"]["tessdata_sha256"]:
+                  raise SystemExit("El SHA-256 del modelo OCR español difiere del esperado.")
+              target = Path(directory) / "spa.traineddata"
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(model)
+          PY
       - name: Ejecutar pipeline medallón
+        env:
+          OMP_THREAD_LIMIT: "1"
         run: python -m enso_g3_enso_data_clean.medallion.pipeline
       - name: Preparar y verificar la base publicable
         run: |
@@ -71,6 +97,15 @@ jobs:
                   if not count:
                       raise SystemExit(f"La tabla {table} está vacía.")
                   print(f"{table}: {count} filas")
+              if config.has_section("sipa_pdf"):
+                  expected = db.execute("""
+                      SELECT COUNT(*) FROM raw_records AS r JOIN raw_files AS f USING (file_id)
+                      WHERE f.source='sipa_pdf' AND f.file_type='pdf' AND r.extraction_method='sipa_pdf_price'
+                  """).fetchone()[0]
+                  actual = db.execute("SELECT COUNT(*) FROM tool_sipa_pdf_prices").fetchone()[0]
+                  if actual != expected:
+                      raise SystemExit(f"Tool SIPA PDF contiene {actual} de las {expected} filas de Bronce.")
+                  print(f"tool_sipa_pdf_prices: {actual} filas")
               total, with_time = db.execute(
                   "SELECT COUNT(*), COUNT(time_id) FROM dom_market_prices"
               ).fetchone()

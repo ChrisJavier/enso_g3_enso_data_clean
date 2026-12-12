@@ -3,7 +3,7 @@
 import logging
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from configparser import ConfigParser
+from configparser import ConfigParser, SectionProxy
 from functools import partial
 from pathlib import Path
 
@@ -14,6 +14,8 @@ from enso_g3_enso_data_clean.medallion.gold.infrastructure.dimensions import (
     read_market_price_dimensions,
 )
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.enso import populate_enso_dimension
+from enso_g3_enso_data_clean.medallion.gold.infrastructure.sipa_pdf_monthly import load_pdf_monthly_prices
+from enso_g3_enso_data_clean.medallion.gold.infrastructure.inec_monthly import load_inec_monthly_prices
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.inec_geography import (
     populate_geography_dimensions,
 )
@@ -27,10 +29,14 @@ from enso_g3_enso_data_clean.medallion.bronze.infrastructure.inec_geography impo
     read_geography_catalog,
 )
 from enso_g3_enso_data_clean.medallion.bronze.infrastructure.noaa_enso import download_roni, read_roni
+from enso_g3_enso_data_clean.medallion.bronze.infrastructure.inec_reports import load_inec_reports_bronze
+from enso_g3_enso_data_clean.medallion.silver.infrastructure.inec_reports import load_inec_reports_tool
 from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sipa import (
     download_sipa_prices,
     extract_sipa_prices,
 )
+from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sipa_pdf import extract_bulletins
+from enso_g3_enso_data_clean.medallion.bronze.infrastructure.ambato import load_ambato_bronze
 from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sqlite import (
     create_bronze_tables,
     insert_raw_file,
@@ -39,6 +45,7 @@ from enso_g3_enso_data_clean.medallion.silver.infrastructure.inec_geography impo
     load_inec_geography_tool,
 )
 from enso_g3_enso_data_clean.medallion.silver.infrastructure.noaa_enso import load_roni_tool
+from enso_g3_enso_data_clean.medallion.silver.infrastructure.sipa_pdf import load_sipa_pdf_tool
 from enso_g3_enso_data_clean.medallion.silver.infrastructure.sipa import (
     create_sipa_tool_table,
     load_sipa_tool,
@@ -74,6 +81,22 @@ def populate_sipa_tool(database: Path, price_sheets: Mapping[str, str]) -> None:
     """Carga en Tool los registros de mercados del SIPA disponibles en Bronce."""
     inserted = load_sipa_tool(database, price_sheets)
     print(f"Tool SQLite ({database}): {inserted} registros nuevos.")
+
+
+def load_sipa_pdf_bronze(database: Path, settings: SectionProxy) -> None:
+    """Registra los boletines, sus páginas y sus filas de precios en Bronce."""
+    tessdata = settings.get("tessdata", "").strip()
+    totals = extract_bulletins(
+        Path(settings["archive_dir"]), settings["archive_pattern"], database,
+        tessdata=Path(tessdata) if tessdata else None,
+        workers=settings.getint("workers", fallback=1),
+    )
+    LOGGER.info(
+        "Bronce SIPA PDF | boletines: %d | ya registrados: %d | páginas nuevas: %d | "
+        "páginas enriquecidas por OCR: %d | filas de precios: %d | nuevas: %d | actualizadas: %d",
+        totals["pdf"], totals["ya_cargados"], totals["paginas_insertadas"], totals["paginas_ocr"],
+        totals["productos_leidos"], totals["productos_insertados"], totals["productos_actualizados"],
+    )
 
 
 def populate_market_prices(database: Path, source_table: str, prefix: str) -> None:
@@ -217,12 +240,9 @@ def main() -> None:
     if not domain_source or not domain_prefix:
         raise ValueError(f"Faltan source_table o prefix en la sección [domain] de {config_path}.")
     destination = Path("data/raw/src/sipa/xls_sipa_price.xlsx")
-    steps: tuple[PipelineStep, ...] = (
+    steps: list[PipelineStep] = [
         partial(download_sipa_prices, url, destination),
         partial(create_bronze_tables, database),
-        partial(create_sipa_tool_table, database),
-        partial(create_domain_dimensions, database),
-        partial(create_market_prices_table, database),
         partial(
             load_sipa_bronze,
             destination,
@@ -231,12 +251,37 @@ def main() -> None:
             header_row=header_row,
             price_sheets=price_sheets,
         ),
+    ]
+    if config.has_section("ambato_pdf"):
+        ambato = config["ambato_pdf"]
+        steps.append(partial(load_ambato_bronze, database, Path(ambato["archive"]), ambato["manifest"]))
+    if config.has_section("inec_price_reports"):
+        reports = config["inec_price_reports"]
+        steps.append(partial(load_inec_reports_bronze, database, Path(reports["archive"]), reports["source"]))
+        steps.append(partial(load_inec_reports_tool, database, reports["source"]))
+    if config.has_section("sipa_pdf"):
+        steps.append(partial(load_sipa_pdf_bronze, database, config["sipa_pdf"]))
+        steps.append(partial(load_sipa_pdf_tool, database))
+    steps.extend((
+        partial(create_sipa_tool_table, database),
+        partial(create_domain_dimensions, database),
+        partial(create_market_prices_table, database),
         partial(populate_sipa_tool, database, price_sheets),
         partial(populate_inec_geography, database),
         partial(populate_market_prices, database, domain_source, domain_prefix),
+    ))
+    if config.has_section("sipa_pdf") or config.has_section("inec_price_reports"):
+        geography = read_inec_geography_config()
+        catalog_year = geography.getint("inec_geography", "catalog_year")
+    if config.has_section("inec_price_reports"):
+        steps.append(partial(load_inec_monthly_prices, database, reports["source"], catalog_year,
+                             dict(geography.items("canton_aliases"))))
+    if config.has_section("sipa_pdf"):
+        steps.append(partial(load_pdf_monthly_prices, database, catalog_year))
+    steps.extend((
         partial(populate_domain_time, database, config.getint("calendar", "forecast_years", fallback=20)),
         partial(populate_noaa_enso, database),
-    )
+    ))
     run_pipeline(steps)
 
 

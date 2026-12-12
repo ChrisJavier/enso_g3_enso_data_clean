@@ -2,7 +2,7 @@
 
 from calendar import monthrange
 from collections.abc import Iterable, Mapping
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
 from sqlite3 import Connection, connect
 
@@ -136,6 +136,7 @@ def read_market_price_dimensions(
     *,
     catalog_year: int,
     canton_aliases: Mapping[str, str],
+    connection: Connection | None = None,
 ) -> MarketPriceDimensions:
     """Prepara el calendario y lee las referencias vigentes para la carga de precios."""
     positions = [
@@ -143,7 +144,10 @@ def read_market_price_dimensions(
         for record in records
         if record.year is not None and record.month is not None
     ]
-    with closing(connect(database)) as connection, connection:
+    with ExitStack() as stack:
+        if connection is None:
+            connection = stack.enter_context(closing(connect(database)))
+            stack.enter_context(connection)
         provinces = {
             geography_key(name): code
             for code, name in connection.execute(
