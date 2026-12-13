@@ -14,7 +14,7 @@ Para el dashboard, `dom_dim_time` incluye los 240 meses posteriores al último m
 2. En el panel de Render, selecciona **New → Blueprint**, conecta el repositorio, elige esa rama y aplica el Blueprint. El servicio `enso-predicciones` usa el plan gratuito.
 3. Cuando el despliegue indique **Live**, abre `/healthz` en la URL asignada. Debe responder `{"status":"ok"}`.
 
-En cada build, Render descarga la base de GitHub Releases, verifica su SHA-256 y entrena los modelos para el mes siguiente al último precio disponible entre los productos con cantón en Oro. Antes de arrancar Gunicorn, el build exige una predicción válida. El log indica la fecha objetivo, el cantón y el producto que puedes consultar en `GET /api/v1/predictions/without-enso`. La variante con ENSO requiere historial climático suficiente. La API devuelve HTTP 409 cuando falta el modelo para el corte solicitado.
+En cada build, Render descarga la base de GitHub Releases y verifica su SHA-256. Examina los meses observados desde el más reciente y prepara el primer corte que permite entrenar y pronosticar el mes siguiente para alguna serie sin ENSO. Antes de arrancar Gunicorn, exige una predicción HTTP válida para ese corte. El log indica la fecha objetivo, el cantón y el producto que puedes consultar en `GET /api/v1/predictions/without-enso`. La variante con ENSO requiere historial climático suficiente. La API devuelve HTTP 409 cuando falta el modelo para el corte solicitado.
 
 Para usar una nueva publicación de la base, inicia un nuevo despliegue después de que termine el flujo de GitHub Actions. Para fijar una publicación concreta, cambia `DATABASE_RELEASE_URL` en el Blueprint a la ruta `https://github.com/ChrisJavier/enso_g3_enso_data_clean/releases/download/<tag>`.
 

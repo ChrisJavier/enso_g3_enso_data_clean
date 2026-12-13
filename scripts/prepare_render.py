@@ -32,24 +32,33 @@ def download_database(base_url, destination):
 def prepare(config_path="config/modeling.ini"):
     registry = PredictionRegistry(config_path)
     download_database(os.environ["DATABASE_RELEASE_URL"], Path(registry.config["sqlite"]["path"]))
-    latest = registry.data.latest_price_month()
-    if latest is None:
+    return prepare_models(registry, config_path)
+
+
+def prepare_models(registry, config_path):
+    cutoffs = registry.data.prediction_cutoffs()
+    if not cutoffs:
         raise RuntimeError("La base no contiene precios con cantón para entrenar.")
-    target = month_position(latest) + 1
-    registry.prepare(target)
-    target_date = month_end(target).isoformat()
     client = create_app(config_path).test_client()
-    for canton, product in registry.series_at(latest):
+    for cutoff in cutoffs:
+        target = month_position(cutoff) + 1
+        target_date = month_end(target).isoformat()
+        ready = registry.prepare(target)
+        if not ready:
+            print(f"Corte {cutoff}: ninguna serie lista para {target_date}.")
+            continue
+        canton, product = ready[0]
         response = client.get("/api/v1/predictions/without-enso", query_string={
             "target_date": target_date, "province_code": canton[:2],
             "canton_code": canton, "product": product,
         })
         if response.status_code == 200:
-            print(f"Predicción verificada para {target_date}, {canton}, {product}.")
-            return
-        if response.status_code != 409:
-            raise RuntimeError(f"Error durante la predicción de prueba: {response.get_json()}")
-    raise RuntimeError(f"Ninguna serie permitió predecir para {target_date}.")
+            print(f"Corte {cutoff}: {len(ready)} series sin ENSO. Predicción verificada para "
+                  f"{target_date}, {canton}, {product}.")
+            return response.get_json()
+        raise RuntimeError(f"Falló la predicción para {target_date}, {canton}, {product}: "
+                           f"HTTP {response.status_code}, {response.get_json()}")
+    raise RuntimeError("Ningún corte observado permite generar una predicción con el historial disponible.")
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from enso_g3_enso_data_clean.application.use_cases.modeling.training.shared_market import observed_prices
 from enso_g3_enso_data_clean.application.use_cases.modeling.training.tabular_forecast import PredictionModel
-from enso_g3_enso_data_clean.domain.forecast_features import FeatureSettings
+from enso_g3_enso_data_clean.domain.forecast_features import FeatureSettings, forecast_features
 from enso_g3_enso_data_clean.domain.forecasting import (
     EnsoSeries, ForecastContext, month_position, time_id,
 )
@@ -57,11 +57,14 @@ class PredictionRegistry:
         definitions = [ModelDefinition.from_config(config, name)
                        for name in ("random_forest", "xgboost")]
         origin = target - 1
+        ready = []
         for series in self.series_at(time_id(origin)).values():
             rows = [(p, v) for p, v in self.data.prices(series)
                     if month_position(p) <= origin and v is not None and v > 0]
             history = observed_prices(rows) if rows else {}
             context = ForecastContext(target, origin, history, climate)
+            if forecast_features(context, origin, target, settings, ()) is None:
+                continue
             for variant, indices in (("without_enso", ()), ("with_enso", tuple(
                     s.index_name for s in selectors))):
                 for model in create_forecast_models(definitions, settings, indices):
@@ -76,7 +79,10 @@ class PredictionRegistry:
                                                ForecastContext(target, origin, history, ()),
                                                settings, estimator)
                     save_artifact(self.path(series, algorithm, variant, origin), snapshot)
+                    if algorithm == "random_forest" and variant == "without_enso":
+                        ready.append((series.canton_code, series.product))
                     print(series.canton_code, series.product, algorithm, variant, "guardado")
+        return ready
 
 
 def main():

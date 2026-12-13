@@ -116,6 +116,19 @@ class PredictionApiTests(unittest.TestCase):
             failed = client.get(base+"without-enso", query_string=dict(query, algorithm="random_forest"))
             self.assertEqual((failed.status_code, failed.json["code"]), (503, "model_unavailable"))
 
+            # Un mes aislado adelanta el calendario, pero carece de los rezagos necesarios.
+            from scripts.prepare_render import prepare_models
+            from contextlib import closing
+            with closing(sqlite3.connect(cfg["sqlite"]["path"])) as db, db:
+                db.execute("INSERT INTO dom_market_prices VALUES(?,?,?,?,?,?,?,?,?,?)",
+                           (202701, 3, "SIPA", "MAYORISTA", "QUITO MMQ-EP",
+                            "1701", "Papa superchola", "QUINTAL", 100, "LIBRA"))
+            with redirect_stdout(StringIO()):
+                verified = prepare_models(PredictionRegistry(path), path)
+            self.assertEqual((verified["origin_month"], verified["target_month"]), ("2026-11", "2026-12"))
+            unavailable = client.get(base+"without-enso", query_string=dict(query, target_date="2027-02-28"))
+            self.assertEqual(unavailable.status_code, 409)
+
     def test_invalid_requests_return_the_contract_error(self):
         from enso_prediction_service.api import create_app
 

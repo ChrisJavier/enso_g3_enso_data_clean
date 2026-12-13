@@ -54,6 +54,15 @@ class SQLiteForecastData:
             """, (cutoff,))
             return {(row[3], row[4]): MarketSeries(*row) for row in rows}
 
+    def prediction_cutoffs(self):
+        with closing(connect(self.uri, uri=True)) as connection:
+            return [row[0] for row in connection.execute("""
+                SELECT DISTINCT time_id FROM dom_market_prices
+                WHERE time_id IS NOT NULL AND avg_price_usd_per_kg > 0
+                  AND canton_code GLOB '[0-9][0-9][0-9][0-9]' AND trim(prod_name) <> ''
+                ORDER BY time_id DESC
+            """)]
+
     def prices(self, series: MarketSeries) -> list[tuple[int, float | None]]:
         with closing(connect(self.uri, uri=True)) as connection:
             return connection.execute(
