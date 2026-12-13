@@ -319,6 +319,16 @@ python -m pip install -e .
 enso-clean
 ```
 
+### Boletines diarios del Mercado Mayorista de Ambato en Bronce, Tool y Domain
+
+`enso-clean` lee el ZIP y el manifiesto de `[ambato_pdf]` en `config/sipa.ini`. Verifica el inventario, el SHA-256 y el número de páginas de cada PDF. Registra los documentos bajo la fuente `mmamb` en `raw_files`. En `raw_records`, el método `pymupdf_native` conserva las páginas y `mmamb_price` identifica las filas impresas. Cada fila guarda fecha de registro, fecha del manifiesto, URL de origen, número de página y renglón, producto, presentación, peso en kilos y precio. Los ceros y las celdas vacías conservan sus valores de origen. La numeración continúa entre páginas y las presentaciones repetidas conservan su posición.
+
+En la misma ejecución, `tool_mmamb_prices` recibe cada renglón de precios de todos los productos. El peso y el precio conservan el texto impreso y los valores ausentes. La clave `raw_record_id` permite consultar el PDF, página y posición de origen, y actualizar la misma fila si cambia la lectura en Bronce.
+
+En Domain, `enso-clean` publica los promedios de `tool_mmamb_prices` en `dom_market_prices` con el prefijo `MMAMB`. Agrupa por mes, producto, presentación y peso, y resuelve la ubicación de `[ambato_pdf]` contra las dimensiones de provincia y cantón. Cada día observado con un precio positivo y lectura aceptada aporta el mismo peso. Una repetición idéntica cuenta una vez. Si el boletín publica dos precios distintos para la misma serie el mismo día, se omite ese día para esa serie y se registra el conflicto en el log.
+
+El precio mensual por presentación se conserva también cuando falta el peso o el peso impreso es cero. En esos casos la cantidad, unidad de peso y precio por kg quedan en NULL. Para un peso positivo, el precio por kg es el promedio por presentación dividido por ese peso. Ambos importes se redondean a tres decimales al final del cálculo. Los mercados y las fuentes se distinguen por prefijo.
+
 ### Reportes de precios del INEC de 2014 en Bronce, Tool y Domain
 
 La sección `[inec_price_reports]` de `config/sipa.ini` indica el ZIP y la fuente. Al ejecutar `enso-clean`, cada archivo SPSS del ZIP se registra en `raw_files` con su nombre y SHA-256. Cada caso se guarda en `raw_records` con su posición original desde 1. El JSON conserva las columnas en orden, los valores, el nombre del ZIP, la ruta del miembro, las etiquetas y los formatos SPSS. Las fechas numéricas conservan el valor SPSS y su formato. Las fechas de texto conservan la cadena de origen.
@@ -446,3 +456,9 @@ cobertura geográficas se calculan reservando el último 20 % de los meses con
 geografía conocida. El CSV es un resultado exploratorio que usa el histórico
 completo. Para evaluar pronósticos, los patrones se deben ajustar dentro de
 cada corte de entrenamiento.
+
+### Bronce del Mercado Mayorista de Quito
+
+`enso-clean` lee el ZIP y el manifiesto de `[quito_pdf]` en `config/sipa.ini`. Verifica los nombres, el SHA-256 y la cantidad de páginas de cada boletín. La fuente en `raw_files` es `mmdmq`. En `raw_records`, `mmdmq_price` identifica los renglones de todos los productos y `pymupdf_native` conserva la evidencia de cada página.
+
+Cada renglón conserva el archivo, la URL, la página, la posición y las celdas originales. Si el boletín publica una fecha en la cabecera, queda en `printed_date`. El nombre original y la carpeta de año y mes se conservan por separado. `price` contiene el precio del día y `previous_price` el anterior cuando existe esa columna. Un precio vacío permanece vacío. Las filas con columnas ambiguas o sin un precio legible quedan en `review`. Las páginas escaneadas utilizan el modelo español `spa.traineddata` de la ruta `tessdata` y sus filas quedan en `review_ocr`.

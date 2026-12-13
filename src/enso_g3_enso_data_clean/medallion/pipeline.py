@@ -15,6 +15,8 @@ from enso_g3_enso_data_clean.medallion.gold.infrastructure.dimensions import (
 )
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.enso import populate_enso_dimension
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.sipa_pdf_monthly import load_pdf_monthly_prices
+from enso_g3_enso_data_clean.medallion.gold.infrastructure.ambato_monthly import load_ambato_monthly_prices
+from enso_g3_enso_data_clean.medallion.gold.infrastructure.quito_monthly import load_quito_monthly_prices
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.inec_monthly import load_inec_monthly_prices
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.inec_geography import (
     populate_geography_dimensions,
@@ -37,6 +39,9 @@ from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sipa import (
 )
 from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sipa_pdf import extract_bulletins
 from enso_g3_enso_data_clean.medallion.bronze.infrastructure.ambato import load_ambato_bronze
+from enso_g3_enso_data_clean.medallion.bronze.infrastructure.quito import load_quito_bronze
+from enso_g3_enso_data_clean.medallion.silver.infrastructure.quito import load_quito_tool
+from enso_g3_enso_data_clean.medallion.silver.infrastructure.ambato import load_ambato_tool
 from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sqlite import (
     create_bronze_tables,
     insert_raw_file,
@@ -252,9 +257,15 @@ def main() -> None:
             price_sheets=price_sheets,
         ),
     ]
+    if config.has_section("quito_pdf"):
+        quito = config["quito_pdf"]
+        steps.append(partial(load_quito_bronze, database, Path(quito["archive"]),
+                             quito["manifest"], Path(quito["tessdata"])))
+        steps.append(partial(load_quito_tool, database))
     if config.has_section("ambato_pdf"):
         ambato = config["ambato_pdf"]
         steps.append(partial(load_ambato_bronze, database, Path(ambato["archive"]), ambato["manifest"]))
+        steps.append(partial(load_ambato_tool, database))
     if config.has_section("inec_price_reports"):
         reports = config["inec_price_reports"]
         steps.append(partial(load_inec_reports_bronze, database, Path(reports["archive"]), reports["source"]))
@@ -270,9 +281,14 @@ def main() -> None:
         partial(populate_inec_geography, database),
         partial(populate_market_prices, database, domain_source, domain_prefix),
     ))
-    if config.has_section("sipa_pdf") or config.has_section("inec_price_reports"):
+    if any(config.has_section(section) for section in ("sipa_pdf", "inec_price_reports", "ambato_pdf", "quito_pdf")):
         geography = read_inec_geography_config()
         catalog_year = geography.getint("inec_geography", "catalog_year")
+    if config.has_section("quito_pdf"):
+        steps.append(partial(load_quito_monthly_prices, database, quito, catalog_year,
+                             dict(geography.items("canton_aliases"))))
+    if config.has_section("ambato_pdf"):
+        steps.append(partial(load_ambato_monthly_prices, database, ambato, catalog_year))
     if config.has_section("inec_price_reports"):
         steps.append(partial(load_inec_monthly_prices, database, reports["source"], catalog_year,
                              dict(geography.items("canton_aliases"))))

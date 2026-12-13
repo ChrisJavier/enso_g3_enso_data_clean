@@ -9,6 +9,7 @@ on:
       - "config/**"
       - "data/raw/src/sipa_pdf/**"
       - "data/raw/src/mmamb/**"
+      - "data/raw/src/mmdmq/**"
       - "data/raw/src/inec/*.zip"
       - "src/**"
       - "tests/**"

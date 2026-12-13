@@ -193,3 +193,28 @@ def insert_market_prices(
             new_rows.elements(),
         )
         return cursor.rowcount
+
+
+def sync_monthly_prices(db, prices, dims, prefix, counts):
+    """Sincroniza las series mensuales de una fuente dentro de su transacción."""
+    stored = {}
+    for row in db.execute(f"SELECT id,{COLUMNS_SQL} FROM dom_market_prices WHERE prefix=?", (prefix,)):
+        stored[row[1:-2]] = (row[0], row[-2:])
+    for price in prices:
+        if price.prefix != prefix:
+            raise ValueError("Fuente inesperada en el promedio mensual.")
+        fact = dims.resolve(price)
+        if (price.province and not fact.province_code) or (price.canton and not fact.canton_code):
+            raise ValueError(f"Ubicación INEC sin correspondencia: {price.province}, {price.canton}")
+        values = PRICE_VALUES(fact)
+        previous = stored.pop(values[:-2], None)
+        if previous is None:
+            db.execute(f"INSERT INTO dom_market_prices ({COLUMNS_SQL}) VALUES ({VALUES_SQL})", values)
+            counts["nuevos"] += 1
+        elif previous[1] != values[-2:]:
+            db.execute("UPDATE dom_market_prices SET avg_price_usd=?, avg_price_usd_per_kg=? WHERE id=?",
+                       (*values[-2:], previous[0]))
+            counts["actualizados"] += 1
+    db.executemany("DELETE FROM dom_market_prices WHERE id=? AND prefix=?",
+                   ((rid, prefix) for rid, _ in stored.values()))
+    counts["retirados"] = len(stored)
