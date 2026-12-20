@@ -4,6 +4,8 @@ from contextlib import closing
 from pathlib import Path
 from sqlite3 import connect
 
+from .source_rows import normalized_rows
+
 from enso_g3_enso_data_clean.medallion.gold.domain.enso import classify_enso_phases, normalize_roni
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.dimensions import insert_time_months
 
@@ -30,7 +32,7 @@ def populate_enso_dimension(
             """,
             (file_id,),
         )
-        observations = normalize_roni(rows)
+        observations = normalize_roni(normalized_rows(rows))
         if not observations:
             raise ValueError("La fuente RONI no tiene observaciones en Tool.")
         phases = classify_enso_phases(observations, threshold, min_seasons)

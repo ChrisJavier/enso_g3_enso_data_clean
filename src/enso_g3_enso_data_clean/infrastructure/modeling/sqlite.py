@@ -5,12 +5,20 @@ from datetime import date
 from pathlib import Path
 from sqlite3 import connect
 
+from enso_g3_enso_data_clean.medallion.gold.domain.markets import canonical_market_name
 from enso_g3_enso_data_clean.domain.forecasting import (
     EnsoObservation,
     EnsoSeries,
     MarketSeries,
     month_position,
 )
+
+
+def market_source(connection):
+    columns = {r[1] for r in connection.execute("PRAGMA table_info(dom_market_prices)")}
+    if "market_id" in columns:
+        return "dom_market_prices LEFT JOIN dom_dim_market USING(market_id)"
+    return "dom_market_prices"
 
 
 class SQLiteForecastData:
@@ -33,7 +41,7 @@ class SQLiteForecastData:
 
     def prediction_series(self, cutoff):
         with closing(connect(self.uri, uri=True)) as connection:
-            rows = connection.execute("""
+            rows = connection.execute(f"""
                 WITH candidates AS (
                     SELECT prefix, market_type, market_name, canton_code, prod_name,
                            packaging, quantity, unit_of_measure,
@@ -42,7 +50,7 @@ class SQLiteForecastData:
                                ORDER BY MAX(time_id) DESC, COUNT(DISTINCT time_id) DESC,
                                         prefix, market_type, market_name, packaging, quantity, unit_of_measure
                            ) AS priority
-                    FROM dom_market_prices
+                    FROM {market_source(connection)}
                     WHERE time_id <= ? AND avg_price_usd_per_kg > 0
                       AND canton_code GLOB '[0-9][0-9][0-9][0-9]' AND trim(prod_name) <> ''
                     GROUP BY prefix, market_type, market_name, canton_code, prod_name,
@@ -65,10 +73,14 @@ class SQLiteForecastData:
 
     def prices(self, series: MarketSeries) -> list[tuple[int, float | None]]:
         with closing(connect(self.uri, uri=True)) as connection:
+            source = market_source(connection)
+            name = series.market_name
+            if source != "dom_market_prices":
+                name = canonical_market_name(name)
             return connection.execute(
-                """
+                f"""
                 SELECT time_id, avg_price_usd_per_kg
-                FROM dom_market_prices
+                FROM {source}
                 WHERE prefix = ? AND market_type = ? AND market_name = ?
                   AND canton_code = ? AND prod_name = ? AND packaging = ?
                   AND quantity = ? AND unit_of_measure = ?
@@ -76,7 +88,7 @@ class SQLiteForecastData:
                 ORDER BY time_id
                 """,
                 (
-                    series.prefix, series.market_type, series.market_name,
+                    series.prefix, series.market_type, name,
                     series.canton_code, series.product, series.packaging,
                     series.quantity, series.unit,
                 ),

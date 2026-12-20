@@ -5,6 +5,8 @@ from contextlib import closing
 from pathlib import Path
 from sqlite3 import Row, connect
 
+from .source_rows import normalized_rows
+
 from ..domain.sipa_pdf_monthly import monthly_prices
 from .dimensions import insert_time_months
 from ..domain.market_prices import normalize_text
@@ -15,7 +17,7 @@ def load_pdf_monthly_prices(database: Path, catalog_year: int):
         db.row_factory = Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
-        monthly, counts = monthly_prices(db.execute("SELECT * FROM tool_sipa_pdf_prices"))
+        monthly, counts = monthly_prices(normalized_rows(db.execute("SELECT * FROM tool_sipa_pdf_prices")))
         provinces = {normalize_text(name, uppercase=True): code for name, code in db.execute(
             "SELECT province_name, province_code FROM dom_dim_province WHERE catalog_year=?", (catalog_year,)
         )}

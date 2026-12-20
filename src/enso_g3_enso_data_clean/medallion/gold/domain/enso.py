@@ -7,6 +7,7 @@ from itertools import groupby, pairwise
 
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import (
     normalize_decimal,
+    normalize_text,
     normalize_year,
 )
 
@@ -31,6 +32,7 @@ def normalize_roni(rows: Iterable[tuple[str, str, str]]) -> list[EnsoObservation
     positions = {season: index for index, season in enumerate(SEASONS)}
     observations = []
     for season, raw_year, raw_anomaly in rows:
+        season = normalize_text(season, uppercase=True)
         year = normalize_year(raw_year)
         anomaly = normalize_decimal(raw_anomaly)
         if year is None or anomaly is None or season not in positions:

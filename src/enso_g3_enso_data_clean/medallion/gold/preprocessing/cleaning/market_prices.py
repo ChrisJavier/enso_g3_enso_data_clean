@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import PRODUCT_ALIASES
+from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import NULL_MARKERS, PRODUCT_ALIASES
 
 MARKET = ["prefix", "market_type", "market_name"]
 GEO = ["catalog_year", "province_code", "province", "canton_code", "canton"]
@@ -17,14 +17,13 @@ DECIMAL = {"quantity", *PRICES, "enso_anomaly_celsius"}
 DATES = {"month_start", "month_end", "enso_window_start", "enso_window_end", "enso_available_on"}
 UPPER = {*MARKET, "province", "canton", "packaging", "unit_of_measure"}
 FIELDS = ["id", *MARKET, *GEO, "prod_name", *PACK, *PRICES, "time_id", *TIME, *PARISH, *ENSO]
-MISSING = {"", "n/a", "na", "nan", "null", "none", "s/d", "sin dato", "sin datos"}
 
 
 def _normalize(name, values):
     text = values.astype("string").str.normalize("NFKC").str.strip().str.replace(
         r"\s+", " ", regex=True
     )
-    text = text.mask(text.str.casefold().isin(MISSING))
+    text = text.mask(text.str.casefold().isin(NULL_MARKERS))
     if name in INTEGER | DECIMAL:
         result = pd.to_numeric(text, errors="coerce").astype("Float64")
         result = result.mask(result.abs().eq(float("inf")))

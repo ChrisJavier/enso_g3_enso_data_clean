@@ -462,3 +462,11 @@ cada corte de entrenamiento.
 `enso-clean` lee el ZIP y el manifiesto de `[quito_pdf]` en `config/sipa.ini`. Verifica los nombres, el SHA-256 y la cantidad de páginas de cada boletín. La fuente en `raw_files` es `mmdmq`. En `raw_records`, `mmdmq_price` identifica los renglones de todos los productos y `pymupdf_native` conserva la evidencia de cada página.
 
 Cada renglón conserva el archivo, la URL, la página, la posición y las celdas originales. Si el boletín publica una fecha en la cabecera, queda en `printed_date`. El nombre original y la carpeta de año y mes se conservan por separado. `price` contiene el precio del día y `previous_price` el anterior cuando existe esa columna. Un precio vacío permanece vacío. Las filas con columnas ambiguas o sin un precio legible quedan en `review`. Las páginas escaneadas utilizan el modelo español `spa.traineddata` de la ruta `tessdata` y sus filas quedan en `review_ocr`.
+
+### Dimensión de mercados
+
+En Oro, `dom_market_prices.market_id` referencia `dom_dim_market.market_id`. El catálogo contiene el nombre completo en mayúsculas, la sigla documentada (`market_acronym`) y la clave de provincia (`catalog_year`, `province_code`). Una provincia puede agrupar varios mercados. El dashboard puede consultar su mercado de referencia mediante `dom_dim_province.wholesale_market_id`. La vista `dom_market_prices_detail` resuelve el nombre para las consultas analíticas.
+
+Las equivalencias de Tool se mantienen en `medallion/gold/domain/markets.py`. Una etiqueta nueva sin equivalencia requiere revisión antes de cargar esa fuente. Las observaciones provinciales cuyo boletín omite el mercado conservan `market_id` nulo.
+
+El paso a Domain reconoce siglas registradas, abreviaturas, cambios de orden y erratas menores en palabras como «mayorista» cuando los demás términos identifican un único mercado. Para validar toda la construcción desde los archivos fuente, ejecuta `enso-clean --new-database data/db/validacion/prueba.sqlite`. El directorio se crea automáticamente y el comando exige que el archivo de destino sea nuevo.

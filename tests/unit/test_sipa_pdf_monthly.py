@@ -46,7 +46,7 @@ class MonthlyPdfPricesTests(unittest.TestCase):
                 db.execute("PRAGMA foreign_keys=ON")
                 db.execute("INSERT INTO raw_files(file_id,source,filename,file_type,sha256) "
                            "VALUES ('bulletin','sipa_pdf','enero.pdf','pdf','sample')")
-                db.execute("INSERT INTO dom_dim_province VALUES (2025,'01','AZUAY')")
+                db.execute("INSERT INTO dom_dim_province (catalog_year,province_code,province_name) VALUES (2025,'01','AZUAY')")
                 db.execute("INSERT INTO dom_market_prices(prefix) VALUES ('SIPA')")
                 for rid, row in enumerate([quote("primera","eneroq1","33.00"), quote("segunda","enero","31.80")]):
                     row["raw_record_id"] = str(rid)

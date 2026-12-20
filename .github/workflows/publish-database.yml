@@ -84,7 +84,7 @@ jobs:
 
           tables = (
               "raw_files", "raw_records", "tool_sipa_prices",
-              "tool_inec_geography", "tool_noaa_roni", "dom_market_prices",
+              "tool_inec_geography", "tool_noaa_roni", "dom_market_prices", "dom_dim_market",
               "dom_dim_time", "dom_dim_province", "dom_dim_canton",
               "dom_dim_parish", "dom_dim_enso",
           )

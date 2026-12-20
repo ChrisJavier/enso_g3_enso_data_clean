@@ -18,6 +18,7 @@ def validate_model_columns(frame: pd.DataFrame, *, with_enso: bool) -> dict:
         ("disponibilidad_enso", "Verifica la ventana y la publicación antes de usar la anomalía.",
          ("enso_window_end", "enso_available_on")),
         ("excluir", "Identificador técnico de la observación.", ("id",)),
+        ("excluir", "Referencia al catálogo de mercados.", ("market_id",)),
         ("excluir", "El calendario mensual se obtiene de time_id.",
          ("year", "month", "quarter", "month_name", "month_start", "month_end")),
         ("excluir", "Los modelos actuales seleccionan la ubicación por canton_code.",

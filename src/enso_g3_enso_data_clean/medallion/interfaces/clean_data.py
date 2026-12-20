@@ -7,6 +7,7 @@ from configparser import ConfigParser
 from pathlib import Path
 
 from enso_g3_enso_data_clean.medallion.interfaces.profile_data import configured_frame
+from enso_g3_enso_data_clean.medallion.gold.preprocessing.profiling.source_columns import audit_source_columns
 
 
 def main():
@@ -43,6 +44,7 @@ def main():
     args.output_dir.mkdir(exist_ok=True, parents=True)
     config = ConfigParser(interpolation=None)
     config.read(args.config, encoding="utf-8")
+    report["auditoria_por_fuente"] = audit_source_columns(args.database or Path(config["sqlite"]["path"]))
     # Usa las series observadas en Oro antes de las imputaciones exploratorias.
     flagged, report["outliers"] = validate_price_outliers(
         frame, config.getint("outliers", "window_months", fallback=24),

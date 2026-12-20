@@ -35,8 +35,20 @@ def create_domain_dimensions(database: Path) -> None:
                 catalog_year INTEGER NOT NULL,
                 province_code TEXT NOT NULL CHECK (province_code GLOB '[0-9][0-9]'),
                 province_name TEXT NOT NULL,
+                wholesale_market_id INTEGER REFERENCES dom_dim_market(market_id),
                 PRIMARY KEY (catalog_year, province_code)
             );
+            CREATE TABLE IF NOT EXISTS dom_dim_market (
+                market_id INTEGER PRIMARY KEY,
+                catalog_year INTEGER,
+                province_code TEXT,
+                market_name TEXT NOT NULL CHECK (length(trim(market_name)) > 0 AND market_name=upper(market_name)),
+                market_acronym TEXT,
+                FOREIGN KEY (catalog_year, province_code) REFERENCES dom_dim_province(catalog_year, province_code),
+                CHECK ((catalog_year IS NULL) = (province_code IS NULL))
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_dom_dim_market_identity
+                ON dom_dim_market(coalesce(catalog_year,-1),coalesce(province_code,''),market_name);
             CREATE TABLE IF NOT EXISTS dom_dim_canton (
                 catalog_year INTEGER NOT NULL,
                 canton_code TEXT NOT NULL
@@ -78,6 +90,45 @@ def create_domain_dimensions(database: Path) -> None:
             COMMIT;
             """
         )
+        connection.execute("BEGIN IMMEDIATE")
+        cols = {r[1] for r in connection.execute("PRAGMA table_info(dom_dim_province)")}
+        if "wholesale_market_id" not in cols:
+            connection.execute("ALTER TABLE dom_dim_province ADD COLUMN wholesale_market_id INTEGER REFERENCES dom_dim_market(market_id)")
+        if "wholesale_market_name" in cols:
+            from .markets import market_resolver
+            resolve = market_resolver(connection)
+            for year, province, name in connection.execute(
+                "SELECT catalog_year,province_code,wholesale_market_name FROM dom_dim_province WHERE wholesale_market_name IS NOT NULL"
+            ).fetchall():
+                connection.execute("UPDATE dom_dim_province SET wholesale_market_id=? WHERE catalog_year=? AND province_code=?",
+                                   (resolve(name, year, province), year, province))
+            connection.execute("ALTER TABLE dom_dim_province DROP COLUMN wholesale_market_name")
+
+
+def populate_province_markets(database: Path) -> None:
+    """Selecciona el mayorista con más registros de su tipo por provincia y catálogo."""
+    with closing(connect(database)) as connection, connection:
+        connection.execute("""
+            WITH counts AS (
+                SELECT catalog_year, province_code, market_id, COUNT(*) AS observations
+                FROM dom_market_prices
+                WHERE market_type = 'MAYORISTA' AND province_code IS NOT NULL
+                  AND market_id IS NOT NULL
+                GROUP BY catalog_year, province_code, market_id
+            ), ranked AS (
+                SELECT *, rank() OVER (
+                    PARTITION BY catalog_year, province_code ORDER BY observations DESC
+                ) AS priority FROM counts
+            ), selected AS (
+                SELECT catalog_year, province_code, min(market_id) AS market
+                FROM ranked WHERE priority = 1
+                GROUP BY catalog_year, province_code HAVING COUNT(*) = 1
+            )
+            UPDATE dom_dim_province AS p SET wholesale_market_id = (
+                SELECT market FROM selected s WHERE s.catalog_year=p.catalog_year
+                AND s.province_code=p.province_code
+            )
+        """)
 
 
 def populate_time_dimension(database: Path, forecast_years: int = 20) -> int:

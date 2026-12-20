@@ -4,6 +4,10 @@ from contextlib import closing
 from pathlib import Path
 from sqlite3 import connect
 
+from .source_rows import normalized_rows
+
+from ..domain.market_prices import is_missing
+
 
 def _code(value: object, length: int) -> str | None:
     text = str(value).strip()
@@ -13,6 +17,8 @@ def _code(value: object, length: int) -> str | None:
 
 
 def _name(value: str) -> str:
+    if is_missing(value):
+        raise ValueError("Nombre ausente en un registro del catálogo geográfico con código.")
     return " ".join(value.split()).upper()
 
 
@@ -39,7 +45,7 @@ def populate_geography_dimensions(
         for (
             sheet, province, province_name, canton, canton_name,
             parish, parish_name, urban, urban_name,
-        ) in rows:
+        ) in normalized_rows(rows):
             province_code = _code(province, 2)
             # El código 90 corresponde a zonas en estudio fuera de la jerarquía provincial.
             if province_code is None or province_code == "90":
@@ -67,7 +73,7 @@ def populate_geography_dimensions(
 
         db.executemany(
             """
-            INSERT INTO dom_dim_province VALUES (?, ?, ?)
+            INSERT INTO dom_dim_province (catalog_year, province_code, province_name) VALUES (?, ?, ?)
             ON CONFLICT(catalog_year, province_code) DO UPDATE SET
                 province_name = excluded.province_name
             WHERE dom_dim_province.province_name IS NOT excluded.province_name

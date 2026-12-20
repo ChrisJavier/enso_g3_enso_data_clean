@@ -5,6 +5,8 @@ from contextlib import closing
 from pathlib import Path
 from sqlite3 import Row, connect
 
+from .source_rows import normalized_rows
+
 from ..domain.ambato_monthly import monthly_prices
 from ..domain.market_prices import normalize_text
 from .dimensions import read_market_price_dimensions
@@ -19,7 +21,7 @@ def load_ambato_monthly_prices(database: Path, settings, catalog_year: int):
         db.row_factory = Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
-        prices, counts = monthly_prices(db.execute("SELECT * FROM tool_mmamb_prices"), *location)
+        prices, counts = monthly_prices(normalized_rows(db.execute("SELECT * FROM tool_mmamb_prices")), *location)
         dims = read_market_price_dimensions(database, prices, catalog_year=catalog_year,
                                             canton_aliases={}, connection=db)
         sync_monthly_prices(db, prices, dims, "MMAMB", counts)

@@ -11,7 +11,7 @@ MONTH_NAMES = (
 )
 MONTHS = {name: number for number, name in enumerate(MONTH_NAMES, start=1)}
 MONTHS["setiembre"] = 9
-NULL_MARKERS = {"", "-", "–", "—", "n/a", "null", "s/d"}
+NULL_MARKERS = {"", "-", "–", "—", "na", "n/a", "nan", "null", "none", "s/d", "sin dato", "sin datos"}
 PRODUCT_ALIASES = {"Papa super chola": "Papa superchola"}
 UPPERCASE_FIELDS = (
     "province", "canton", "market_name", "market_type", "packaging", "unit_of_measure",
@@ -39,7 +39,7 @@ class MarketPrice:
 
 def is_missing(value: object) -> bool:
     return value is None or (
-        isinstance(value, str) and value.strip().casefold() in NULL_MARKERS
+        isinstance(value, str) and " ".join(normalize("NFKC", value).split()).casefold() in NULL_MARKERS
     )
 
 
@@ -51,7 +51,7 @@ def normalize_prefix(prefix: str) -> str:
 
 
 def normalize_text(value: object, *, uppercase: bool = False) -> str | None:
-    if not isinstance(value, str):
+    if not isinstance(value, str) or is_missing(value):
         return None
     # Quita el acento agudo y conserva la ñ.
     text = normalize("NFC", normalize("NFD", value).replace("\u0301", ""))

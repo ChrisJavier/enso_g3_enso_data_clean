@@ -1,5 +1,6 @@
 """Punto de entrada y orquestador del pipeline."""
 
+import argparse
 import logging
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -10,6 +11,7 @@ from pathlib import Path
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import normalize_prefix
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.dimensions import (
     create_domain_dimensions,
+    populate_province_markets,
     populate_time_dimension,
     read_market_price_dimensions,
 )
@@ -218,7 +220,7 @@ def populate_noaa_enso(database: Path) -> None:
     )
 
 
-def main() -> None:
+def main(new_database: Path | None = None) -> None:
     """Configura y ejecuta los pasos registrados del pipeline."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     config_path = Path("config/sipa.ini")
@@ -239,7 +241,12 @@ def main() -> None:
     database_path = config.get("sqlite", "path", fallback="").strip()
     if not database_path:
         raise ValueError(f"Falta la ruta en la sección [sqlite] de {config_path}.")
-    database = Path(database_path)
+    database = new_database or Path(database_path)
+    if new_database is not None:
+        database.parent.mkdir(parents=True, exist_ok=True)
+        # Reserva el destino de forma exclusiva para validar una construcción desde cero.
+        with database.open("xb"):
+            pass
     domain_source = config.get("domain", "source_table", fallback="").strip()
     domain_prefix = config.get("domain", "prefix", fallback="").strip()
     if not domain_source or not domain_prefix:
@@ -295,11 +302,18 @@ def main() -> None:
     if config.has_section("sipa_pdf"):
         steps.append(partial(load_pdf_monthly_prices, database, catalog_year))
     steps.extend((
+        partial(populate_province_markets, database),
         partial(populate_domain_time, database, config.getint("calendar", "forecast_years", fallback=20)),
         partial(populate_noaa_enso, database),
     ))
     run_pipeline(steps)
 
 
+def cli():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--new-database", type=Path, help="Genera una SQLite nueva en una ruta libre.")
+    main(parser.parse_args().new_database)
+
+
 if __name__ == "__main__":
-    main()
+    cli()

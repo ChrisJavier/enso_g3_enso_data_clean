@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import date
 
 from enso_g3_enso_data_clean.domain.forecasting import EnsoObservation, month_end, month_position, time_id
+from enso_g3_enso_data_clean.medallion.gold.domain.markets import canonical_market_name
 
 
 class RequestError(ValueError):
@@ -80,8 +81,10 @@ def predict(registry, params, climate):
     except (OSError, pickle.UnpicklingError, EOFError, ImportError, AttributeError):
         raise RequestError("model_unavailable", "No se pudo cargar el modelo.", 503)
     context = replace(fitted.context, enso=enso)
+    same_market = canonical_market_name(fitted.series.market_name) == canonical_market_name(series.market_name)
     if (context.origin_month != origin or context.target_month != origin + 1
-            or fitted.series != series or fitted.algorithm != algorithm
+            or not same_market or replace(fitted.series, market_name=series.market_name) != series
+            or fitted.algorithm != algorithm
             or fitted.indices != (indices if climate else ())):
         raise RequestError("model_unavailable", "El modelo no coincide con el registro.", 503)
     price = fitted.predict(context)

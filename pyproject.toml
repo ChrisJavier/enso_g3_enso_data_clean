@@ -17,7 +17,7 @@ api = ["Flask>=3,<4", "scikit-learn>=1.5,<2", "xgboost>=2.1,<4"]
 render = ["Flask>=3,<4", "gunicorn>=23,<27", "scikit-learn>=1.5,<2", "xgboost-cpu>=3,<4"]
 
 [project.scripts]
-enso-clean = "enso_g3_enso_data_clean.medallion.pipeline:main"
+enso-clean = "enso_g3_enso_data_clean.medallion.pipeline:cli"
 enso-model = "enso_g3_enso_data_clean.interfaces.modeling:main"
 enso-fit = "enso_g3_enso_data_clean.interfaces.fit_models:main"
 enso-shared = "enso_g3_enso_data_clean.interfaces.shared_model:main"

@@ -4,6 +4,8 @@ import logging
 from contextlib import closing
 from sqlite3 import Row, connect
 
+from .source_rows import normalized_rows
+
 from ..domain.ambato_monthly import monthly_prices
 from ..domain.market_prices import normalize_text
 from ..domain.quito_monthly import observations
@@ -19,7 +21,7 @@ def load_quito_monthly_prices(database, settings, catalog_year, canton_aliases):
         db.row_factory = Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE")
-        rows = observations(db.execute("SELECT * FROM tool_mmdmq_prices"))
+        rows = observations(normalized_rows(db.execute("SELECT * FROM tool_mmdmq_prices")))
         prices, counts = monthly_prices(rows, *location, prefix="MMDMQ")
         dims = read_market_price_dimensions(database, prices, catalog_year=catalog_year,
                                             canton_aliases=canton_aliases, connection=db)
