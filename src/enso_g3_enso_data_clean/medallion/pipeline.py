@@ -220,7 +220,7 @@ def populate_noaa_enso(database: Path) -> None:
     )
 
 
-def main(new_database: Path | None = None) -> None:
+def main(database: Path | None = None) -> None:
     """Configura y ejecuta los pasos registrados del pipeline."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     config_path = Path("config/sipa.ini")
@@ -241,12 +241,7 @@ def main(new_database: Path | None = None) -> None:
     database_path = config.get("sqlite", "path", fallback="").strip()
     if not database_path:
         raise ValueError(f"Falta la ruta en la sección [sqlite] de {config_path}.")
-    database = new_database or Path(database_path)
-    if new_database is not None:
-        database.parent.mkdir(parents=True, exist_ok=True)
-        # Reserva el destino de forma exclusiva para validar una construcción desde cero.
-        with database.open("xb"):
-            pass
+    database = database or Path(database_path)
     domain_source = config.get("domain", "source_table", fallback="").strip()
     domain_prefix = config.get("domain", "prefix", fallback="").strip()
     if not domain_source or not domain_prefix:
@@ -312,7 +307,14 @@ def main(new_database: Path | None = None) -> None:
 def cli():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--new-database", type=Path, help="Genera una SQLite nueva en una ruta libre.")
-    main(parser.parse_args().new_database)
+    destination = parser.parse_args().new_database
+    if destination is not None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            destination.touch(exist_ok=False)
+        except FileExistsError:
+            parser.error(f"El destino ya existe. Indica una ruta nueva: {destination}")
+    main(destination)
 
 
 if __name__ == "__main__":
