@@ -12,6 +12,9 @@ from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sqlite import creat
 from enso_g3_enso_data_clean.medallion.silver.infrastructure.sipa_pdf import load_sipa_pdf_tool
 
 
+from enso_g3_enso_data_clean.medallion.gold.infrastructure.packaging import packaging_resolver
+
+
 def quote(half, column, price, **extra):
     return dict(dict(year=2022, month="enero", province="AZUAY", product="Papa Súper Chola",
                      packaging="qq", reading_status="candidato", period_status="coincide",
@@ -47,7 +50,8 @@ class MonthlyPdfPricesTests(unittest.TestCase):
                 db.execute("INSERT INTO raw_files(file_id,source,filename,file_type,sha256) "
                            "VALUES ('bulletin','sipa_pdf','enero.pdf','pdf','sample')")
                 db.execute("INSERT INTO dom_dim_province (catalog_year,province_code,province_name) VALUES (2025,'01','AZUAY')")
-                db.execute("INSERT INTO dom_market_prices(prefix) VALUES ('SIPA')")
+                db.execute("INSERT INTO dom_market_prices(prefix,packaging_id) VALUES ('SIPA',?)",
+                           (packaging_resolver(db)("SACO"),))
                 for rid, row in enumerate([quote("primera","eneroq1","33.00"), quote("segunda","enero","31.80")]):
                     row["raw_record_id"] = str(rid)
                     db.execute("INSERT INTO raw_records(record_id,file_id,payload_json,extracted_at,"
@@ -59,6 +63,9 @@ class MonthlyPdfPricesTests(unittest.TestCase):
                     return db.execute("SELECT id,time_id,province_code,avg_price_usd FROM dom_market_prices "
                                       "WHERE prefix='SIPA_PDF'").fetchall()
             self.assertEqual(load_pdf_monthly_prices(path, 2025)["cierres_publicados"], 1)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT prefix,packaging FROM dom_market_prices_detail ORDER BY prefix").fetchall(),
+                                 [("SIPA", "SACO"), ("SIPA_PDF", "QUINTAL")])
             (rid, period, province, price), = facts()
             self.assertEqual((period, province, price), (202201,"01",31.8))
             self.assertEqual(load_pdf_monthly_prices(path, 2025)["insertados_o_actualizados"], 0)

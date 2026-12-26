@@ -7,6 +7,7 @@ from sqlite3 import connect
 
 from enso_g3_enso_data_clean.medallion.gold.domain.markets import canonical_market_name
 from enso_g3_enso_data_clean.medallion.gold.domain.products import normalize_product
+from enso_g3_enso_data_clean.medallion.gold.domain.packaging import normalize_packaging
 from enso_g3_enso_data_clean.domain.forecasting import (
     EnsoObservation,
     EnsoSeries,
@@ -22,6 +23,8 @@ def market_source(connection):
         source += " LEFT JOIN dom_dim_market USING(market_id)"
     if "product_id" in columns:
         source += " LEFT JOIN dom_dim_product USING(product_id)"
+    if "packaging_id" in columns:
+        source += " LEFT JOIN dom_dim_packaging USING(packaging_id)"
     return source
 
 
@@ -82,6 +85,7 @@ class SQLiteForecastData:
             if "dom_dim_market" in source:
                 name = canonical_market_name(name)
             product = normalize_product(series.product) if "dom_dim_product" in source else series.product
+            package = normalize_packaging(series.packaging) if "dom_dim_packaging" in source else series.packaging
             return connection.execute(
                 f"""
                 SELECT time_id, avg_price_usd_per_kg
@@ -94,7 +98,7 @@ class SQLiteForecastData:
                 """,
                 (
                     series.prefix, series.market_type, name,
-                    series.canton_code, product, series.packaging,
+                    series.canton_code, product, package,
                     series.quantity, series.unit,
                 ),
             ).fetchall()

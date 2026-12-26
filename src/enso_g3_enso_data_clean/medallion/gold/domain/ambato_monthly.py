@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from .products import normalize_product
+from .packaging import normalize_packaging
 from .market_prices import MarketPrice, normalize_text
 
 
@@ -31,7 +32,7 @@ def monthly_prices(rows, market, province, canton, *, prefix="MMAMB"):
             counts["fecha_invalida"] += 1
             continue
         product = normalize_product((row["product"] or "").replace("-\n", ""))
-        packaging = normalize_text(row["packaging"], uppercase=True)
+        packaging = normalize_packaging(row["packaging"])
         price = positive_decimal(row["price"])
         if not product or not packaging or price is None:
             counts["sin_producto_presentacion_o_precio"] += 1

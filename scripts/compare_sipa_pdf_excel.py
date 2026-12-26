@@ -12,6 +12,7 @@ from pathlib import Path
 from sqlite3 import Row, connect
 
 from enso_g3_enso_data_clean.medallion.gold.domain.products import normalize_product
+from enso_g3_enso_data_clean.medallion.gold.domain.packaging import normalize_packaging
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import (
     normalize_month, normalize_text, normalize_year,
 )
@@ -25,7 +26,7 @@ def positive_decimal(value):
 
 
 def presentation(row):
-    label = row["packaging"]
+    label = normalize_packaging(row["packaging"])
     if row["prefix"] == "SIPA_PDF":
         if label == "QUINTAL":
             return ("QUINTAL", Decimal(100), "LIBRA")
@@ -33,7 +34,7 @@ def presentation(row):
         return (match[1], Decimal(match[2]), "LIBRA") if match else None
     weight = positive_decimal(row["quantity"])
     if label and weight is not None and row["unit_of_measure"]:
-        return (normalize_text(label, uppercase=True), weight,
+        return (label, weight,
                 normalize_text(row["unit_of_measure"], uppercase=True))
     return None
 

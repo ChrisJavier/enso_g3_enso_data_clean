@@ -16,6 +16,7 @@ from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import (
 )
 
 from ..domain.products import normalize_product
+from ..domain.packaging import normalize_packaging
 
 TEXT_FIELDS = (
     "market_type", "market_name", "province", "canton",
@@ -61,6 +62,8 @@ def normalize_market_prices(
             else normalize_text(values[field], uppercase=field in UPPERCASE_FIELDS)
             for field in TEXT_FIELDS
         }
+
+        texts["packaging"] = normalize_packaging(texts["packaging"])
 
         # 4. Convierte cantidades y precios a números finitos con hasta tres decimales.
         numbers = {field: normalize_decimal(values[field]) for field in NUMERIC_FIELDS}

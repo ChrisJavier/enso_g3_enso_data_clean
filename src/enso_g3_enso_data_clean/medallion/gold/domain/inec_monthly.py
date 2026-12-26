@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from statistics import mean
 
 from .products import normalize_product
+from .packaging import normalize_packaging
 from .market_prices import MarketPrice, normalize_number, normalize_text
 
 
@@ -54,7 +55,7 @@ def monthly_prices(rows):
         kind, province, canton = (upper(row[k]) for k in ("market_type", "province", "canton"))
         if summary and len(places[market]) == 1:
             (kind, province, canton), = places[market]
-        package, unit = upper(row["packaging"]), upper(row["unit_of_measure"])
+        package, unit = normalize_packaging(row["packaging"]), upper(row["unit_of_measure"])
         usd = normalize_number(row["price_usd"]) if package else None
         kg = row["price_usd"] if summary and unit == "KG" else row["price_usd_per_kg"]
         kg = normalize_number(kg)

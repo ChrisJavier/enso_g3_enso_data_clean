@@ -9,6 +9,7 @@ from sqlite3 import Connection, Row, connect
 
 from .source_rows import normalized_rows
 from .markets import market_resolver
+from .packaging import migrate_packaging, packaging_resolver
 from .products import migrate_product_names, product_resolver
 
 from enso_g3_enso_data_clean.medallion.gold.application.market_prices import (
@@ -22,7 +23,7 @@ from enso_g3_enso_data_clean.medallion.gold.domain.market_price_dimensions impor
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import MarketPrice, normalize_prefix
 
 PRICE_COLUMNS = tuple(field.name for field in fields(MarketPriceFact))
-STORAGE_NAMES = {"market_name": "market_id", "prod_name": "product_id"}
+STORAGE_NAMES = {"market_name": "market_id", "prod_name": "product_id", "packaging": "packaging_id"}
 COLUMNS_SQL = ", ".join(STORAGE_NAMES.get(name, name) for name in PRICE_COLUMNS)
 VALUES_SQL = ", ".join("?" for _ in PRICE_COLUMNS)
 
@@ -30,11 +31,13 @@ VALUES_SQL = ", ".join("?" for _ in PRICE_COLUMNS)
 def price_encoder(db):
     market = market_resolver(db)
     product = product_resolver(db)
+    packaging = packaging_resolver(db)
 
     def encode(fact):
         values = vars(fact).copy()
         values["market_name"] = market(fact.market_name, fact.catalog_year, fact.province_code)
         values["prod_name"] = product(fact.prod_name)
+        values["packaging"] = packaging(fact.packaging)
         return tuple(values[field] for field in PRICE_COLUMNS)
     return encode
 
@@ -88,6 +91,7 @@ def create_market_prices_table(database: Path) -> None:
         if not columns or "time_id" in columns:
             migrate_market_names(connection, columns)
             migrate_product_names(connection, columns)
+            migrate_packaging(connection, columns)
             _create_market_prices_schema(connection)
 
 
@@ -104,7 +108,7 @@ def _create_market_prices_schema(connection: Connection) -> None:
             province_code TEXT,
             canton_code TEXT,
             product_id INTEGER REFERENCES dom_dim_product(product_id),
-            packaging TEXT,
+            packaging_id INTEGER NOT NULL REFERENCES dom_dim_packaging(packaging_id),
             quantity REAL,
             unit_of_measure TEXT,
             avg_price_usd REAL,
@@ -123,10 +127,12 @@ def _create_market_prices_schema(connection: Connection) -> None:
         CREATE VIEW IF NOT EXISTS dom_market_prices_detail AS
         SELECT prices.id, time.year, time.month, prices.market_type, market.market_name,
                prices.prefix, province.province_name AS province, canton.canton_name AS canton,
-               product.prod_name, prices.packaging, prices.quantity, prices.unit_of_measure,
+               product.prod_name, pack.packaging, prices.quantity, prices.unit_of_measure,
                prices.avg_price_usd, prices.avg_price_usd_per_kg,
-               prices.time_id, prices.catalog_year, prices.province_code, prices.canton_code, prices.market_id, prices.product_id
+               prices.time_id, prices.catalog_year, prices.province_code, prices.canton_code, prices.market_id,
+               prices.product_id, prices.packaging_id
         FROM dom_market_prices AS prices
+        LEFT JOIN dom_dim_packaging AS pack USING (packaging_id)
         LEFT JOIN dom_dim_product AS product USING (product_id)
         LEFT JOIN dom_dim_market AS market USING (market_id)
         LEFT JOIN dom_dim_time AS time USING (time_id)

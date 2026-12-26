@@ -463,6 +463,12 @@ cada corte de entrenamiento.
 
 Cada renglón conserva el archivo, la URL, la página, la posición y las celdas originales. Si el boletín publica una fecha en la cabecera, queda en `printed_date`. El nombre original y la carpeta de año y mes se conservan por separado. `price` contiene el precio del día y `previous_price` el anterior cuando existe esa columna. Un precio vacío permanece vacío. Las filas con columnas ambiguas o sin un precio legible quedan en `review`. Las páginas escaneadas utilizan el modelo español `spa.traineddata` de la ruta `tessdata` y sus filas quedan en `review_ocr`.
 
+### Dimensión de empaques
+
+En Oro, `dom_market_prices.packaging_id` referencia `dom_dim_packaging.packaging_id`. La vista `dom_market_prices_detail` expone el nombre en `packaging`. Las etiquetas originales permanecen en Tool.
+
+Antes de calcular promedios se unifican, entre otras, las etiquetas CAJAS con CAJA, GAVETAS con GAVETA y UNITARIO con UNIDAD. El contenido del envase y los pesos aproximados distinguen presentaciones. Por ejemplo, SACO APROX. 32.2 LB y SACO APROX. 32.21 LB conservan identificadores distintos. Si falta la presentación, la dimensión usa SIN ESPECIFICAR sin inferir un peso, un envase o un precio.
+
 ### Dimensión de productos
 
 En Oro, `dom_market_prices.product_id` referencia `dom_dim_product.product_id`. Para consultar el nombre en mayúsculas usa `dom_market_prices_detail.prod_name`. Las tablas Tool conservan los nombres originales.

@@ -4,6 +4,7 @@ import pandas as pd
 
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import NULL_MARKERS
 from ...domain.products import normalize_product
+from ...domain.packaging import normalize_packaging
 
 MARKET = ["prefix", "market_type", "market_name"]
 GEO = ["catalog_year", "province_code", "province", "canton_code", "canton"]
@@ -45,6 +46,8 @@ def _normalize(name, values):
     elif name in {"province_code", "canton_code"}:
         width = 2 if name == "province_code" else 4
         result = text.where(text.str.fullmatch(rf"[0-9]{{{width}}}"))
+    elif name == "packaging":
+        result = text.map(normalize_packaging).astype("string")
     elif name in UPPER:
         result = text.str.upper()
     elif name == "prod_name":
