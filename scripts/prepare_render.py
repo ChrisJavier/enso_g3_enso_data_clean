@@ -1,5 +1,6 @@
 """Prepara y verifica los recursos de predicción durante el build de Render."""
 
+import argparse
 import hashlib
 import os
 import subprocess
@@ -29,17 +30,23 @@ def download_database(base_url, destination):
         staged.replace(destination)
 
 
-def prepare(config_path="config/modeling.ini"):
+def prepare(config_path="config/modeling.ini", *, local=False):
     registry = PredictionRegistry(config_path)
-    download_database(os.environ["DATABASE_RELEASE_URL"], Path(registry.config["sqlite"]["path"]))
+    if not local:
+        download_database(os.environ["DATABASE_RELEASE_URL"], registry.database)
     return prepare_models(registry, config_path)
 
 
 def prepare_models(registry, config_path):
+    version = registry.database_version
+    print(f"SQLite SHA-256 {version}")
     cutoffs = registry.data.prediction_cutoffs()
     if not cutoffs:
         raise RuntimeError("La base no contiene precios con cantón para entrenar.")
     client = create_app(config_path).test_client()
+    catalog = client.get("/api/v1/products")
+    if catalog.headers.get("X-Database-SHA256") != version or not catalog.json["products"]:
+        raise RuntimeError("El catálogo no corresponde a la base de entrenamiento.")
     for cutoff in cutoffs:
         target = month_position(cutoff) + 1
         target_date = month_end(target).isoformat()
@@ -52,7 +59,7 @@ def prepare_models(registry, config_path):
             "target_date": target_date, "province_code": canton[:2],
             "canton_code": canton, "product": product,
         })
-        if response.status_code == 200:
+        if response.status_code == 200 and response.headers.get("X-Database-SHA256") == version:
             print(f"Corte {cutoff}: {len(ready)} series sin ENSO. Predicción verificada para "
                   f"{target_date}, {canton}, {product}.")
             return response.get_json()
@@ -62,4 +69,6 @@ def prepare_models(registry, config_path):
 
 
 if __name__ == "__main__":
-    prepare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local", action="store_true", help="Usar la SQLite local sin descargar una publicación.")
+    prepare(local=parser.parse_args().local)

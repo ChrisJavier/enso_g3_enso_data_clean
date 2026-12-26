@@ -9,9 +9,27 @@ from enso_g3_enso_data_clean.medallion.bronze.infrastructure.inec_reports import
 from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sqlite import create_bronze_tables
 from enso_g3_enso_data_clean.medallion.silver.infrastructure.inec_reports import load_inec_reports_tool
 from enso_g3_enso_data_clean.medallion.gold.domain.inec_monthly import monthly_prices
+from enso_g3_enso_data_clean.medallion.gold.domain.market_price_dimensions import MarketPriceDimensions
+from enso_g3_enso_data_clean.medallion.gold.domain.markets import canonical_market_name
 
 
 class InecReportsTests(unittest.TestCase):
+    def test_bolivar_header_and_sipa_label_share_market_in_carchi(self):
+        row = dict(file_id="a", market="", province=None, canton=None, market_type=None,
+                   product="Col", packaging=None, quantity=None, unit_of_measure="kg",
+                   survey_date_text=None, survey_date_spss=13631932800,
+                   price_usd=0.15, price_usd_per_kg=None)
+        header = dict(row, market="Mercado: Bolivar", survey_date_spss=None)
+        carchi = dict(row, market="Bolívar-Carchi", province="Carchi", canton="Bolívar",
+                      survey_date_spss=None, survey_date_text="06/10/2014", price_usd_per_kg=0.25)
+        prices, _ = monthly_prices([header, row, carchi])
+        dims = MarketPriceDimensions(2025, {}, {"CARCHI": "04", "BOLIVAR": "02"}, {("04", "BOLIVAR"): "0402"})
+        self.assertEqual(len(prices), 2)
+        for price in prices:
+            fact = dims.resolve(price)
+            self.assertEqual((fact.province_code, fact.canton_code), ("04", "0402"))
+            self.assertEqual(canonical_market_name(fact.market_name), "MERCADO DE BOLÍVAR (CARCHI)")
+
     def test_monthly_mean_counts_each_day_once_and_keeps_report_boundaries(self):
         row = dict(file_id="a", market="Cuenca - EL ARENAL", province="AZUAY", canton="CUENCA",
                    market_type="MAYORISTA", product="Aguacate Fuerte", packaging="Cartón",

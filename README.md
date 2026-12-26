@@ -9,6 +9,15 @@ productos, empaques, conversiones y recuperación temporal de pesos.
 
 ## Publicar la API en Render
 
+Para actualizar el servicio local después de regenerar la SQLite, ejecuta desde la raíz con las dependencias de `.[api]` instaladas y reinicia Flask con el código actualizado.
+
+```cmd
+python scripts/prepare_render.py --local
+enso-api run
+```
+
+El modo local lee la ruta de `config/modeling.ini`. El catálogo y las predicciones correctas devuelven la cabecera `X-Database-SHA256`. Compara su valor con la huella del archivo publicado para comprobar qué versión utiliza cada entorno. Al cambiar la base, vuelve a preparar los cortes que quieras consultar. Los modelos anteriores quedan aislados y la API responde 409 si falta el modelo de la nueva versión.
+
 Para el dashboard, `dom_dim_time` incluye los 240 meses posteriores al último mes con un precio observado. El horizonte se configura en `[calendar] forecast_years` de `config/sipa.ini` y avanza al cargar nuevos precios. Los modelos toman sus observaciones de `dom_market_prices` y mantienen su horizonte de pronóstico mensual.
 
 `GET /api/v1/products` lista todos los productos de la tabla Oro `dom_market_prices`. Usa el nombre devuelto en el parámetro `product` de predicción. El entrenamiento recorre las combinaciones de cantón y producto observadas. Si hay varios mercados o presentaciones, elige la serie con el precio positivo más reciente hasta el corte y, en caso de empate, la que cubra más meses. La respuesta indica el mercado seleccionado y expresa el precio en USD/kg. La disponibilidad depende del historial de cada serie y variante.
@@ -278,7 +287,7 @@ Para el segundo ejemplo, `enso.json` contiene directamente el objeto con
 El POST acepta el mismo contrato anterior en el cuerpo JSON.
 
 El preparador entrena modelos por mercado y algoritmo con los parámetros de
-`[model:random_forest]` y `[model:xgboost]`. Guarda en `model/api/` los
+`[model:random_forest]` y `[model:xgboost]`. Guarda en `model/api/<sha256>/` los
 modelos que tienen historial suficiente, separados por algoritmo, variante,
 cantón, producto y mes de corte. Para consultar otro mes, prepara ese mes
 objetivo. El GET solo carga el artefacto del corte solicitado. Ambas rutas

@@ -1,11 +1,14 @@
 """Versiones mensuales por mercado, algoritmo y variante para la API."""
 
 import argparse
+import hashlib
+import os
 import pickle
 from configparser import ConfigParser
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
+from sqlite3 import OperationalError
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -28,15 +31,42 @@ class PredictionRegistry:
         with Path(config_path).open(encoding="utf-8") as stream:
             config.read_file(stream)
         self.config = config
-        self.root = Path(config["pilot"]["artifact_dir"]) / "api"
-        self.data = SQLiteForecastData(Path(config["sqlite"]["path"]))
-        self.series_at = lru_cache(maxsize=4)(self.data.prediction_series)
+        self.root = (Path(config["pilot"]["artifact_dir"]) / "api").resolve()
+        # Windows limita las rutas normales al sumar la huella y el nombre del producto.
+        if os.name == "nt" and not str(self.root).startswith("\\\\?\\"):
+            absolute = str(self.root)
+            if absolute.startswith("\\\\"):
+                absolute = "UNC\\" + absolute[2:]
+            self.root = Path("\\\\?\\" + absolute)
+        self.database = Path(config["sqlite"]["path"]).resolve()
+        self.data = SQLiteForecastData(self.database)
+        self._catalog = lru_cache(maxsize=4)(lambda version, cutoff: self.data.prediction_series(cutoff))
 
-    def path(self, series, algorithm, variant, origin):
+    @property
+    def database_version(self):
+        try:
+            stat = self.database.stat()
+            return self._digest(self.database, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        except OSError as exc:
+            raise OperationalError("No se pudo leer la base de predicciones.") from exc
+
+    @staticmethod
+    @lru_cache(maxsize=4)
+    def _digest(path, inode, size, modified):
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def series_at(self, cutoff):
+        return self._catalog(self.database_version, cutoff)
+
+    def path(self, series, algorithm, variant, origin, *, version=None):
         product_dir = quote(series.product, safe=" ()-")
         if product_dir.endswith("."):
             product_dir = product_dir.replace(".", "%2E")
-        return (self.root / algorithm / variant / series.canton_code / product_dir
+        return (self.root / (version or self.database_version) / algorithm / variant / series.canton_code / product_dir
                 / f"{time_id(origin)}.pkl")
 
     def load(self, series, algorithm, variant, origin):
@@ -44,6 +74,7 @@ class PredictionRegistry:
             return pickle.load(stream)
 
     def prepare(self, target):
+        version = self.database_version
         config = self.config
         f = config["features"]
         settings = FeatureSettings(*(tuple(map(int, f[k].split(","))) for k in
@@ -78,7 +109,10 @@ class PredictionRegistry:
                     snapshot = PredictionModel(uuid4().hex, series, algorithm, indices,
                                                ForecastContext(target, origin, history, ()),
                                                settings, estimator)
-                    save_artifact(self.path(series, algorithm, variant, origin), snapshot)
+                    path = self.path(series, algorithm, variant, origin, version=version)
+                    if self.database_version != version:
+                        raise RuntimeError("La base cambió durante el entrenamiento. Vuelve a prepararlo.")
+                    save_artifact(path, snapshot)
                     if algorithm == "random_forest" and variant == "without_enso":
                         ready.append((series.canton_code, series.product))
                     print(series.canton_code, series.product, algorithm, variant, "guardado")

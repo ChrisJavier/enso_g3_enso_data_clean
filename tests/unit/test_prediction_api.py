@@ -24,7 +24,8 @@ class PredictionApiTests(unittest.TestCase):
         self.assertEqual(actual, {(path, method) for path, operations in paths.items() for method in operations})
         client = app.test_client()
         self.assertEqual(client.get("/healthz").json, {"status": "ok"})
-        with patch("enso_prediction_service.prediction_registry.SQLiteForecastData.products",
+        with patch("enso_prediction_service.prediction_registry.PredictionRegistry.database_version", "test"), \
+             patch("enso_prediction_service.prediction_registry.SQLiteForecastData.products",
                    side_effect=sqlite3.OperationalError("test")), self.assertLogs(app.logger, "ERROR"):
             response = client.get("/api/v1/products")
         self.assertEqual((response.status_code, response.json["code"]), (503, "data_unavailable"))
@@ -33,7 +34,8 @@ class PredictionApiTests(unittest.TestCase):
         from enso_prediction_service.api import create_app
         from enso_prediction_service.prediction_registry import PredictionRegistry
 
-        with tempfile.TemporaryDirectory() as folder:
+        # Evita que el directorio temporal de Windows supere MAX_PATH al limpiar los modelos.
+        with tempfile.TemporaryDirectory(dir=".") as folder:
             root = Path(folder)
             cfg = ConfigParser(interpolation=None)
             cfg.read("config/modeling.ini", encoding="utf-8")
@@ -123,6 +125,11 @@ class PredictionApiTests(unittest.TestCase):
                 db.execute("INSERT INTO dom_market_prices VALUES(?,?,?,?,?,?,?,?,?,?)",
                            (202701, 3, "SIPA", "MAYORISTA", "QUITO MMQ-EP",
                             "1701", "Papa superchola", "QUINTAL", 100, "LIBRA"))
+            self.assertNotIn(registry.database_version, artifact.parts)
+            self.assertEqual(client.get("/api/v1/products").headers["X-Database-SHA256"],
+                             registry.database_version)
+            stale = client.get(base+"without-enso", query_string=dict(query, algorithm="xgboost"))
+            self.assertEqual(stale.status_code, 409)
             with redirect_stdout(StringIO()):
                 verified = prepare_models(PredictionRegistry(path), path)
             self.assertEqual((verified["origin_month"], verified["target_month"]), ("2026-11", "2026-12"))
@@ -136,8 +143,12 @@ class PredictionApiTests(unittest.TestCase):
 
         catalog = patch("enso_prediction_service.prediction_registry.SQLiteForecastData.prediction_series",
                         return_value={("1701", "Papa superchola"): object()})
-        with catalog:
+        with catalog, patch("enso_prediction_service.prediction_registry.PredictionRegistry.database_version",
+                            "test"):
             client = create_app().test_client()
+            self._check_invalid_requests(client)
+
+    def _check_invalid_requests(self, client):
         base = "/api/v1/predictions"
         common = dict(target_date="2026-11-01", province_code="17", canton_code="1701",
                       product="Papa superchola")
