@@ -22,7 +22,7 @@ class QuitoTests(unittest.TestCase):
         prices, counts = monthly_prices(observations(rows), "QUITO MMQ-EP", "PICHINCHA", "QUITO", prefix="MMDMQ")
         self.assertEqual((counts["repeticiones"], counts["fecha_invalida"], counts["en_revision"]), (1, 2, 1))
         self.assertEqual([(p.prefix, p.prod_name, p.avg_price_usd, p.avg_price_usd_per_kg) for p in prices],
-                         [("MMDMQ", "Arroz rico grande", 15, 0.3)])
+                         [("MMDMQ", "ARROZ RICO GRANDE", 15, 0.3)])
 
     def test_current_and_previous_prices_keep_their_columns(self):
         archive = Path(__file__).resolve().parents[2] / "data/raw/src/mmdmq/mmdmq_25-26.zip"

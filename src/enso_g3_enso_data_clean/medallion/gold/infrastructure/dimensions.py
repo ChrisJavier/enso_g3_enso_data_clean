@@ -38,6 +38,10 @@ def create_domain_dimensions(database: Path) -> None:
                 wholesale_market_id INTEGER REFERENCES dom_dim_market(market_id),
                 PRIMARY KEY (catalog_year, province_code)
             );
+            CREATE TABLE IF NOT EXISTS dom_dim_product (
+                product_id INTEGER PRIMARY KEY,
+                prod_name TEXT NOT NULL UNIQUE CHECK (length(trim(prod_name)) > 0 AND prod_name=upper(prod_name))
+            );
             CREATE TABLE IF NOT EXISTS dom_dim_market (
                 market_id INTEGER PRIMARY KEY,
                 catalog_year INTEGER,

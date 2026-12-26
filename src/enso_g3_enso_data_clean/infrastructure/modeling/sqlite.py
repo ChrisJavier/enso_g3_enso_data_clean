@@ -6,6 +6,7 @@ from pathlib import Path
 from sqlite3 import connect
 
 from enso_g3_enso_data_clean.medallion.gold.domain.markets import canonical_market_name
+from enso_g3_enso_data_clean.medallion.gold.domain.products import normalize_product
 from enso_g3_enso_data_clean.domain.forecasting import (
     EnsoObservation,
     EnsoSeries,
@@ -16,9 +17,12 @@ from enso_g3_enso_data_clean.domain.forecasting import (
 
 def market_source(connection):
     columns = {r[1] for r in connection.execute("PRAGMA table_info(dom_market_prices)")}
+    source = "dom_market_prices"
     if "market_id" in columns:
-        return "dom_market_prices LEFT JOIN dom_dim_market USING(market_id)"
-    return "dom_market_prices"
+        source += " LEFT JOIN dom_dim_market USING(market_id)"
+    if "product_id" in columns:
+        source += " LEFT JOIN dom_dim_product USING(product_id)"
+    return source
 
 
 class SQLiteForecastData:
@@ -27,8 +31,8 @@ class SQLiteForecastData:
 
     def products(self):
         with closing(connect(self.uri, uri=True)) as connection:
-            return [row[0] for row in connection.execute("""
-                SELECT DISTINCT prod_name FROM dom_market_prices
+            return [row[0] for row in connection.execute(f"""
+                SELECT DISTINCT prod_name FROM {market_source(connection)}
                 WHERE trim(prod_name) <> '' ORDER BY prod_name
             """)]
 
@@ -64,8 +68,8 @@ class SQLiteForecastData:
 
     def prediction_cutoffs(self):
         with closing(connect(self.uri, uri=True)) as connection:
-            return [row[0] for row in connection.execute("""
-                SELECT DISTINCT time_id FROM dom_market_prices
+            return [row[0] for row in connection.execute(f"""
+                SELECT DISTINCT time_id FROM {market_source(connection)}
                 WHERE time_id IS NOT NULL AND avg_price_usd_per_kg > 0
                   AND canton_code GLOB '[0-9][0-9][0-9][0-9]' AND trim(prod_name) <> ''
                 ORDER BY time_id DESC
@@ -75,8 +79,9 @@ class SQLiteForecastData:
         with closing(connect(self.uri, uri=True)) as connection:
             source = market_source(connection)
             name = series.market_name
-            if source != "dom_market_prices":
+            if "dom_dim_market" in source:
                 name = canonical_market_name(name)
+            product = normalize_product(series.product) if "dom_dim_product" in source else series.product
             return connection.execute(
                 f"""
                 SELECT time_id, avg_price_usd_per_kg
@@ -89,7 +94,7 @@ class SQLiteForecastData:
                 """,
                 (
                     series.prefix, series.market_type, name,
-                    series.canton_code, series.product, series.packaging,
+                    series.canton_code, product, series.packaging,
                     series.quantity, series.unit,
                 ),
             ).fetchall()

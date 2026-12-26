@@ -4,6 +4,7 @@ import re
 from collections import Counter, defaultdict
 from decimal import Decimal
 
+from .products import normalize_product
 from .market_prices import normalize_month, normalize_text, normalize_year
 
 
@@ -69,7 +70,7 @@ def monthly_prices(rows):
         if not re.fullmatch(r"\d+\.\d{2}", price) or Decimal(price) <= 0:
             counts["sin_cotizacion_valida"] += 1
             continue
-        values = slots[year, month, province, product, packaging][slot]
+        values = slots[year, month, province, normalize_product(product), packaging][slot]
         amount = Decimal(price)
         if amount in values:
             counts["reimpresiones_iguales"] += 1

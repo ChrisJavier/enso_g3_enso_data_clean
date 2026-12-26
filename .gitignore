@@ -31,6 +31,8 @@ dist/
 /data/*.sqlite-*
 /data/db/*.sqlite
 /data/db/*.sqlite-*
+/data/db/validacion/*.sqlite
+/data/db/validacion/*.sqlite-*
 
 # Resultados reproducibles de limpieza, evaluación y entrenamiento
 /data/modeling/cleaning/
@@ -38,3 +40,4 @@ dist/
 /data/modeling/models/
 /model/**/*.pkl
 /model/api/
+/docs/*.zip

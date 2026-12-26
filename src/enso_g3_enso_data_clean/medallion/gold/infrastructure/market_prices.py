@@ -9,6 +9,7 @@ from sqlite3 import Connection, Row, connect
 
 from .source_rows import normalized_rows
 from .markets import market_resolver
+from .products import migrate_product_names, product_resolver
 
 from enso_g3_enso_data_clean.medallion.gold.application.market_prices import (
     MarketPriceExtraction,
@@ -18,16 +19,24 @@ from enso_g3_enso_data_clean.medallion.gold.domain.market_price_dimensions impor
     MarketPriceDimensions,
     MarketPriceFact,
 )
-from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import PRODUCT_ALIASES, MarketPrice, normalize_prefix
+from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import MarketPrice, normalize_prefix
 
 PRICE_COLUMNS = tuple(field.name for field in fields(MarketPriceFact))
-COLUMNS_SQL = ", ".join("market_id" if name == "market_name" else name for name in PRICE_COLUMNS)
+STORAGE_NAMES = {"market_name": "market_id", "prod_name": "product_id"}
+COLUMNS_SQL = ", ".join(STORAGE_NAMES.get(name, name) for name in PRICE_COLUMNS)
 VALUES_SQL = ", ".join("?" for _ in PRICE_COLUMNS)
 
 
-def stored_values(fact, resolve):
-    market_id = resolve(fact.market_name, fact.catalog_year, fact.province_code)
-    return tuple(market_id if field == "market_name" else getattr(fact, field) for field in PRICE_COLUMNS)
+def price_encoder(db):
+    market = market_resolver(db)
+    product = product_resolver(db)
+
+    def encode(fact):
+        values = vars(fact).copy()
+        values["market_name"] = market(fact.market_name, fact.catalog_year, fact.province_code)
+        values["prod_name"] = product(fact.prod_name)
+        return tuple(values[field] for field in PRICE_COLUMNS)
+    return encode
 
 
 def migrate_market_names(db, columns):
@@ -78,6 +87,7 @@ def create_market_prices_table(database: Path) -> None:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(dom_market_prices)")}
         if not columns or "time_id" in columns:
             migrate_market_names(connection, columns)
+            migrate_product_names(connection, columns)
             _create_market_prices_schema(connection)
 
 
@@ -93,7 +103,7 @@ def _create_market_prices_schema(connection: Connection) -> None:
             catalog_year INTEGER,
             province_code TEXT,
             canton_code TEXT,
-            prod_name TEXT,
+            product_id INTEGER REFERENCES dom_dim_product(product_id),
             packaging TEXT,
             quantity REAL,
             unit_of_measure TEXT,
@@ -113,10 +123,11 @@ def _create_market_prices_schema(connection: Connection) -> None:
         CREATE VIEW IF NOT EXISTS dom_market_prices_detail AS
         SELECT prices.id, time.year, time.month, prices.market_type, market.market_name,
                prices.prefix, province.province_name AS province, canton.canton_name AS canton,
-               prices.prod_name, prices.packaging, prices.quantity, prices.unit_of_measure,
+               product.prod_name, prices.packaging, prices.quantity, prices.unit_of_measure,
                prices.avg_price_usd, prices.avg_price_usd_per_kg,
-               prices.time_id, prices.catalog_year, prices.province_code, prices.canton_code, prices.market_id
+               prices.time_id, prices.catalog_year, prices.province_code, prices.canton_code, prices.market_id, prices.product_id
         FROM dom_market_prices AS prices
+        LEFT JOIN dom_dim_product AS product USING (product_id)
         LEFT JOIN dom_dim_market AS market USING (market_id)
         LEFT JOIN dom_dim_time AS time USING (time_id)
         LEFT JOIN dom_dim_province AS province
@@ -165,7 +176,7 @@ def _copy_legacy_prices(connection: Connection, dimensions: MarketPriceDimension
         FROM dom_market_prices_legacy
         """
     )
-    resolve = market_resolver(connection)
+    encode = price_encoder(connection)
     migrated = []
     for row in original:
         price = MarketPrice(*row)
@@ -173,7 +184,7 @@ def _copy_legacy_prices(connection: Connection, dimensions: MarketPriceDimension
         fact = dimensions.resolve(price)
         if fact.time_id is None and (price.year is not None or price.month is not None):
             raise ValueError(f"No se pudo migrar el período del precio {price.id}.")
-        migrated.append((price.id, *stored_values(fact, resolve)))
+        migrated.append((price.id, *encode(fact)))
     cursor = connection.executemany(
         f"INSERT INTO dom_market_prices (id, {COLUMNS_SQL}) VALUES (?, {VALUES_SQL})",
         migrated,
@@ -194,17 +205,12 @@ def insert_market_prices(
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("BEGIN IMMEDIATE")
         _migrate_market_prices_schema(connection, dimensions)
-        resolve = market_resolver(connection)
+        encode = price_encoder(connection)
         incoming: Counter[tuple[object, ...]] = Counter()
         for record in records:
             if record.prefix != prefix:
                 raise ValueError("Los registros de Domain deben pertenecer a la fuente indicada.")
-            incoming[stored_values(record, resolve)] += 1
-        # Conserva los IDs al actualizar nombres de cargas anteriores.
-        connection.executemany(
-            "UPDATE dom_market_prices SET prod_name = ? WHERE prefix = ? AND prod_name = ?",
-            ((canonical, prefix, alias) for alias, canonical in PRODUCT_ALIASES.items()),
-        )
+            incoming[encode(record)] += 1
         existing = Counter(
             connection.execute(
                 f"SELECT {COLUMNS_SQL} FROM dom_market_prices WHERE prefix = ?",
@@ -221,25 +227,29 @@ def insert_market_prices(
 
 def sync_monthly_prices(db, prices, dims, prefix, counts):
     """Sincroniza las series mensuales de una fuente dentro de su transacción."""
-    resolve = market_resolver(db)
+    encode = price_encoder(db)
     stored = {}
-    for row in db.execute(f"SELECT id,{COLUMNS_SQL} FROM dom_market_prices WHERE prefix=?", (prefix,)):
-        stored[row[1:-2]] = (row[0], row[-2:])
+    # Dos grafías históricas pueden compartir ahora la misma clave mensual.
+    for row in db.execute(f"SELECT id,{COLUMNS_SQL} FROM dom_market_prices WHERE prefix=? ORDER BY id DESC", (prefix,)):
+        stored.setdefault(row[1:-2], []).append((row[0], row[-2:]))
     for price in prices:
         if price.prefix != prefix:
             raise ValueError("Fuente inesperada en el promedio mensual.")
         fact = dims.resolve(price)
         if (price.province and not fact.province_code) or (price.canton and not fact.canton_code):
             raise ValueError(f"Ubicación INEC sin correspondencia: {price.province}, {price.canton}")
-        values = stored_values(fact, resolve)
-        previous = stored.pop(values[:-2], None)
-        if previous is None:
+        values = encode(fact)
+        matches = stored.get(values[:-2])
+        if not matches:
             db.execute(f"INSERT INTO dom_market_prices ({COLUMNS_SQL}) VALUES ({VALUES_SQL})", values)
             counts["nuevos"] += 1
-        elif previous[1] != values[-2:]:
+            continue
+        previous_id, previous_prices = matches.pop()
+        if previous_prices != values[-2:]:
             db.execute("UPDATE dom_market_prices SET avg_price_usd=?, avg_price_usd_per_kg=? WHERE id=?",
-                       (*values[-2:], previous[0]))
+                       (*values[-2:], previous_id))
             counts["actualizados"] += 1
-    db.executemany("DELETE FROM dom_market_prices WHERE id=? AND prefix=?",
-                   ((rid, prefix) for rid, _ in stored.values()))
-    counts["retirados"] = len(stored)
+    counts["retirados"] = db.executemany(
+        "DELETE FROM dom_market_prices WHERE id=? AND prefix=?",
+        ((rid, prefix) for matches in stored.values() for rid, _ in matches),
+    ).rowcount

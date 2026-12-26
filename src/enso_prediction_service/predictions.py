@@ -9,6 +9,7 @@ from datetime import date
 
 from enso_g3_enso_data_clean.domain.forecasting import EnsoObservation, month_end, month_position, time_id
 from enso_g3_enso_data_clean.medallion.gold.domain.markets import canonical_market_name
+from enso_g3_enso_data_clean.medallion.gold.domain.products import normalize_product
 
 
 class RequestError(ValueError):
@@ -69,7 +70,8 @@ def predict(registry, params, climate):
     product = params["product"]
     if not isinstance(product, str) or not product.strip():
         raise RequestError("invalid_request", "Se requiere el nombre canónico del producto.")
-    series = registry.series_at(time_id(origin)).get((canton, product))
+    catalog = registry.series_at(time_id(origin))
+    series = catalog.get((canton, product)) or catalog.get((canton, normalize_product(product)))
     if series is None:
         raise RequestError("unsupported_series", "Serie sin cobertura.", 404)
     enso = climate_inputs(params["enso"], origin, indices) if climate else ()
@@ -96,7 +98,7 @@ def predict(registry, params, climate):
         actual = dict(registry.data.prices(series)).get(day.year * 100 + day.month)
     except sqlite3.Error:
         raise RequestError("model_unavailable", "No se pudo consultar la serie.", 503)
-    return dict(province_code=province, canton_code=canton, product=product, market_name=series.market_name,
+    return dict(province_code=province, canton_code=canton, product=series.product, market_name=series.market_name,
                 source=series.prefix, algorithm=algorithm, variant=variant, model_version=fitted.version,
                 training_end_month=month_end(max(context.prices)).isoformat()[:7],
                 origin_month=month_end(origin).isoformat()[:7], target_month=day.isoformat()[:7],

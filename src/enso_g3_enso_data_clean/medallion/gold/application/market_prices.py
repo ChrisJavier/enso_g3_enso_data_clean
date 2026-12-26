@@ -5,7 +5,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import (
-    PRODUCT_ALIASES,
     UPPERCASE_FIELDS,
     MarketPrice,
     is_missing,
@@ -15,6 +14,8 @@ from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import (
     normalize_text,
     normalize_year,
 )
+
+from ..domain.products import normalize_product
 
 TEXT_FIELDS = (
     "market_type", "market_name", "province", "canton",
@@ -56,10 +57,10 @@ def normalize_market_prices(
 
         # 3. Uniforma espacios, tildes y capitalización de los campos de texto.
         texts = {
-            field: normalize_text(values[field], uppercase=field in UPPERCASE_FIELDS)
+            field: normalize_product(values[field]) if field == "prod_name"
+            else normalize_text(values[field], uppercase=field in UPPERCASE_FIELDS)
             for field in TEXT_FIELDS
         }
-        texts["prod_name"] = PRODUCT_ALIASES.get(texts["prod_name"], texts["prod_name"])
 
         # 4. Convierte cantidades y precios a números finitos con hasta tres decimales.
         numbers = {field: normalize_decimal(values[field]) for field in NUMERIC_FIELDS}

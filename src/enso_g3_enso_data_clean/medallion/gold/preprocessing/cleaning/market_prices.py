@@ -2,7 +2,8 @@
 
 import pandas as pd
 
-from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import NULL_MARKERS, PRODUCT_ALIASES
+from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import NULL_MARKERS
+from ...domain.products import normalize_product
 
 MARKET = ["prefix", "market_type", "market_name"]
 GEO = ["catalog_year", "province_code", "province", "canton_code", "canton"]
@@ -47,7 +48,7 @@ def _normalize(name, values):
     elif name in UPPER:
         result = text.str.upper()
     elif name == "prod_name":
-        result = text.str.capitalize().replace(PRODUCT_ALIASES)
+        result = text.map(normalize_product).astype("string")
     else:
         result = text
     return result, text

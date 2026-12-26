@@ -463,6 +463,18 @@ cada corte de entrenamiento.
 
 Cada renglón conserva el archivo, la URL, la página, la posición y las celdas originales. Si el boletín publica una fecha en la cabecera, queda en `printed_date`. El nombre original y la carpeta de año y mes se conservan por separado. `price` contiene el precio del día y `previous_price` el anterior cuando existe esa columna. Un precio vacío permanece vacío. Las filas con columnas ambiguas o sin un precio legible quedan en `review`. Las páginas escaneadas utilizan el modelo español `spa.traineddata` de la ruta `tessdata` y sus filas quedan en `review_ocr`.
 
+### Dimensión de productos
+
+En Oro, `dom_market_prices.product_id` referencia `dom_dim_product.product_id`. Para consultar el nombre en mayúsculas usa `dom_market_prices_detail.prod_name`. Las tablas Tool conservan los nombres originales.
+
+Antes de agrupar las cotizaciones mensuales, `medallion/gold/domain/products.py` normaliza espacios, guiones y tildes, conserva la Ñ y aplica equivalencias explícitas. Por ejemplo, «Papa súper chola» y «Papa superchola» comparten la clave de `PAPA SUPERCHOLA`. Se mantienen separados los tamaños, las variedades y los orígenes. Las nuevas equivalencias deben revisarse antes de añadirlas al catálogo de reglas.
+
+Las equivalencias revisadas agrupan las variantes de `FREJOL BOLA ROJO GEMA`, `LIMON MAYER`, `PAPA PUTZA`, `PAPAYA CAMILA` y `CANTALOUP CHAUPI`. En limón Meyer y papaya Camila se omiten los calificativos de tamaño y forma registrados en las reglas. La presentación, el peso y la unidad siguen distinguiendo las series de precios.
+
+Otras equivalencias aprobadas unifican 19 nombres de origen en nueve productos. Los nombres de destino son `ARVEJA QUANTUM`, `FREJOL CARGA BELLO`, `GUINEO SEDA`, `NARANJILLA PALORA`, `PAPA BOLONA`, `PAPA CECILIA`, `PAPA FRIPAPA`, `PAPA GABRIELA` y `PLATANO MAQUEÑO`. Las reglas se aplican al nombre completo para conservar las demás variedades.
+
+Al cambiar las equivalencias, regenera la base y vuelve a entrenar los modelos para que las series y los artefactos utilicen los mismos nombres.
+
 ### Dimensión de mercados
 
 En Oro, `dom_market_prices.market_id` referencia `dom_dim_market.market_id`. El catálogo contiene el nombre completo en mayúsculas, la sigla documentada (`market_acronym`) y la clave de provincia (`catalog_year`, `province_code`). Una provincia puede agrupar varios mercados. El dashboard puede consultar su mercado de referencia mediante `dom_dim_province.wholesale_market_id`. La vista `dom_market_prices_detail` resuelve el nombre para las consultas analíticas.

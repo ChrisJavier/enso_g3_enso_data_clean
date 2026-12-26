@@ -5,7 +5,8 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from .market_prices import MarketPrice, PRODUCT_ALIASES, normalize_text
+from .products import normalize_product
+from .market_prices import MarketPrice, normalize_text
 
 
 def positive_decimal(value):
@@ -29,7 +30,7 @@ def monthly_prices(rows, market, province, canton, *, prefix="MMAMB"):
         except (TypeError, ValueError):
             counts["fecha_invalida"] += 1
             continue
-        product = normalize_text((row["product"] or "").replace("-\n", ""))
+        product = normalize_product((row["product"] or "").replace("-\n", ""))
         packaging = normalize_text(row["packaging"], uppercase=True)
         price = positive_decimal(row["price"])
         if not product or not packaging or price is None:
@@ -37,7 +38,7 @@ def monthly_prices(rows, market, province, canton, *, prefix="MMAMB"):
             continue
         weight = positive_decimal(row["weight_kg"])
         series = MarketPrice(None, day.year, day.month, "MAYORISTA", market, prefix, province, canton,
-                             PRODUCT_ALIASES.get(product, product), packaging,
+                             product, packaging,
                              float(weight) if weight is not None else None,
                              "KG" if weight is not None else None, None, None)
         quotes = daily[series, day]

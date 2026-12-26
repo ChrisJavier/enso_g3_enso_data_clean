@@ -12,7 +12,6 @@ MONTH_NAMES = (
 MONTHS = {name: number for number, name in enumerate(MONTH_NAMES, start=1)}
 MONTHS["setiembre"] = 9
 NULL_MARKERS = {"", "-", "–", "—", "na", "n/a", "nan", "null", "none", "s/d", "sin dato", "sin datos"}
-PRODUCT_ALIASES = {"Papa super chola": "Papa superchola"}
 UPPERCASE_FIELDS = (
     "province", "canton", "market_name", "market_type", "packaging", "unit_of_measure",
 )

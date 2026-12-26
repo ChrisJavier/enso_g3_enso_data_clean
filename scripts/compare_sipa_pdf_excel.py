@@ -11,8 +11,9 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from sqlite3 import Row, connect
 
+from enso_g3_enso_data_clean.medallion.gold.domain.products import normalize_product
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import (
-    PRODUCT_ALIASES, normalize_month, normalize_text, normalize_year,
+    normalize_month, normalize_text, normalize_year,
 )
 
 def positive_decimal(value):
@@ -60,9 +61,9 @@ def compare(db):
         FROM tool_sipa_prices ORDER BY raw_record_id
     """):
         year, month = normalize_year(row["year"]), normalize_month(row["month"])
-        product = normalize_text(row["product"])
+        product = normalize_product(row["product"])
         key = (year * 100 + month if year and month else None, normalize_text(row["province"], uppercase=True),
-               PRODUCT_ALIASES.get(product, product), presentation(row))
+               product, presentation(row))
         if all(key):
             excel[key].append(row)
 
@@ -71,7 +72,7 @@ def compare(db):
         FROM dom_market_prices_detail WHERE prefix='SIPA_PDF'
         ORDER BY time_id, province, prod_name, packaging, id
     """):
-        key = row["time_id"], normalize_text(row["province"], uppercase=True), row["prod_name"], presentation(row)
+        key = row["time_id"], normalize_text(row["province"], uppercase=True), normalize_product(row["prod_name"]), presentation(row)
         candidates = excel.get(key, [])
         price = positive_decimal(row["avg_price_usd"])
         wholesale = [r for r in candidates if normalize_text(r["market_type"], uppercase=True) == "MAYORISTA"]

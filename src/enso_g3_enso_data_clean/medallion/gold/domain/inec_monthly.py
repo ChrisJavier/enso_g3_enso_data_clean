@@ -5,7 +5,8 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from statistics import mean
 
-from .market_prices import MarketPrice, PRODUCT_ALIASES, normalize_number, normalize_text
+from .products import normalize_product
+from .market_prices import MarketPrice, normalize_number, normalize_text
 
 
 def upper(value):
@@ -46,7 +47,7 @@ def monthly_prices(rows):
         summary = row["survey_date_spss"] is not None
         if summary:
             market = block_market
-        product = normalize_text(row["product"])
+        product = normalize_product(row["product"])
         if not market or not product:
             counts["sin_mercado_o_producto"] += 1
             continue
@@ -63,7 +64,7 @@ def monthly_prices(rows):
             counts["sin_precio_positivo"] += 1
             continue
         series = MarketPrice(None, day.year, day.month, kind, market, "INEC_2014", province, canton,
-                             PRODUCT_ALIASES.get(product, product), package, row["quantity"], unit, None, None)
+                             product, package, row["quantity"], unit, None, None)
         daily[series, day].add((usd, kg))
         counts["filas_con_cotizacion"] += 1
 

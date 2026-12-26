@@ -23,7 +23,7 @@ class AmbatoTests(unittest.TestCase):
         self.assertEqual(counts["repeticiones"], 1)
         self.assertEqual(counts["dias_serie_con_conflicto"], 1)
         self.assertEqual([(p.prod_name,p.quantity,p.avg_price_usd,p.avg_price_usd_per_kg) for p in prices],
-                         [("Papa superchola",10,25,2.5), ("Papa superchola",None,25,None)])
+                         [("PAPA SUPERCHOLA",10,25,2.5), ("PAPA SUPERCHOLA",None,25,None)])
 
     def test_daily_tables_and_continuation_are_preserved_on_retry(self):
         archive = Path(__file__).resolve().parents[2] / "data/raw/src/mmamb/mmamb_26.zip"
