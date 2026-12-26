@@ -9,6 +9,8 @@ from functools import partial
 from pathlib import Path
 
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import normalize_prefix
+from enso_g3_enso_data_clean.medallion.gold.domain.weight_recovery import WeightPolicy
+from enso_g3_enso_data_clean.medallion.gold.infrastructure.weight_recovery import recover_weights
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.dimensions import (
     create_domain_dimensions,
     populate_province_markets,
@@ -296,7 +298,13 @@ def main(database: Path | None = None) -> None:
                              dict(geography.items("canton_aliases"))))
     if config.has_section("sipa_pdf"):
         steps.append(partial(load_pdf_monthly_prices, database, catalog_year))
+    policy = WeightPolicy(
+        config.getint("weight_recovery", "min_references", fallback=10),
+        config.getfloat("weight_recovery", "min_mode_share", fallback=0.90),
+        config.getfloat("weight_recovery", "max_cv", fallback=0.05),
+    )
     steps.extend((
+        partial(recover_weights, database, policy),
         partial(populate_province_markets, database),
         partial(populate_domain_time, database, config.getint("calendar", "forecast_years", fallback=20)),
         partial(populate_noaa_enso, database),

@@ -28,6 +28,8 @@ def positive_decimal(value):
 def presentation(row):
     label = normalize_packaging(row["packaging"])
     if row["prefix"] == "SIPA_PDF":
+        if "quantity" in row.keys() and row["quantity"] is not None:
+            return (label, positive_decimal(row["quantity"]), row["unit_of_measure"])
         if label == "QUINTAL":
             return ("QUINTAL", Decimal(100), "LIBRA")
         match = re.fullmatch(r"(\w+) APROX\. (\d+(?:\.\d+)?) LB", label or "")
@@ -69,7 +71,7 @@ def compare(db):
             excel[key].append(row)
 
     for row in db.execute("""
-        SELECT id, prefix, time_id, province, prod_name, packaging, avg_price_usd
+        SELECT *
         FROM dom_market_prices_detail WHERE prefix='SIPA_PDF'
         ORDER BY time_id, province, prod_name, packaging, id
     """):

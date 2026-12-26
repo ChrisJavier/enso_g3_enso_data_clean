@@ -4,6 +4,9 @@ El proyecto prepara datos de precios y clima mediante una arquitectura medallón
 entrena modelos a partir de Oro y expone predicciones mediante un paquete Flask
 separado. La base SQLite y los archivos de modelos conectan esos procesos.
 
+El [registro de decisiones de arquitectura](docs/adr/README.md) documenta mercados,
+productos, empaques, conversiones y recuperación temporal de pesos.
+
 ## Publicar la API en Render
 
 Para el dashboard, `dom_dim_time` incluye los 240 meses posteriores al último mes con un precio observado. El horizonte se configura en `[calendar] forecast_years` de `config/sipa.ini` y avanza al cargar nuevos precios. Los modelos toman sus observaciones de `dom_market_prices` y mantienen su horizonte de pronóstico mensual.
@@ -370,7 +373,7 @@ ORDER BY f.filename, r.page_number, provincia, r.row_number;
 
 #### Precio mensual de los boletines en Domain
 
-`enso-clean` lee `tool_sipa_pdf_prices` después de cargar el catálogo INEC. Publica en `dom_market_prices` una fila con prefijo `SIPA_PDF` por mes, provincia, variedad y presentación. El campo `avg_price_usd` expresa USD por la presentación indicada. El precio por kg, la cantidad, el cantón y el mercado específico quedan en NULL porque los boletines presentan paneles provinciales y pesos habitualmente aproximados.
+`enso-clean` lee `tool_sipa_pdf_prices` después de cargar el catálogo INEC. Publica en `dom_market_prices` una fila con prefijo `SIPA_PDF` por mes, provincia, variedad y presentación. El campo `avg_price_usd` expresa USD por la presentación indicada. El precio por kg, el cantón y el mercado específico quedan en NULL. La dimensión de empaques identifica los pesos aproximados y nominales.
 
 1. Se considera la columna de precio actual de las filas con lectura `candidato`, período `coincide`, valor numérico positivo y presentación reconocida. La columna anterior sirve de referencia histórica. Los guiones indican ausencia de cotización.
 2. Se normalizan las grafías del producto y del envase antes de agrupar. Los pesos distintos conservan series distintas. Las equivalencias OCR de quintales y mallas se contrastaron con renglones impresos de 2016, 2018 y 2024.
@@ -465,7 +468,22 @@ Cada renglón conserva el archivo, la URL, la página, la posición y las celdas
 
 ### Dimensión de empaques
 
-En Oro, `dom_market_prices.packaging_id` referencia `dom_dim_packaging.packaging_id`. La vista `dom_market_prices_detail` expone el nombre en `packaging`. Las etiquetas originales permanecen en Tool.
+En Oro, `dom_market_prices.packaging_id` identifica la presentación completa en `dom_dim_packaging`. La vista `dom_market_prices_detail` expone el empaque, la cantidad, la unidad y las conversiones. Las etiquetas originales permanecen en Tool.
+
+La dimensión guarda `quantity` y `unit_of_measure` (KG o LIBRA) junto con `weight_kg` y `weight_lb`. El cálculo usa 0,45359237 kg por libra y redondea al final a tres decimales. Las etiquetas KG y LIBRA se agrupan en VENTA POR PESO. El campo `unit_count` registra el contenido de cubetas y cartones cuando se indica en el nombre.
+
+| conversion_method | Origen del peso |
+|---|---|
+| DECLARED | Cantidad y unidad declaradas por la fuente |
+| APPROX_LABEL | Peso aproximado extraído de la etiqueta |
+| NOMINAL_SIPA | Referencia de 100 lb por quintal aplicada únicamente a SIPA PDF |
+| COUNT_ONLY | Contenido en unidades sin peso |
+| NO_WEIGHT | Presentación sin peso ni evidencia suficiente para completarlo |
+| DIRECT_PRICE_PER_KG | Base de cotización de 1 kg del INEC, sin afirmar el peso físico del envase |
+| HISTORICAL_MATCH | Peso estimado con la misma fuente y mercado |
+| CROSS_SOURCE_MATCH | Peso estimado con otra fuente del mismo mercado |
+
+Para seleccionar solo pesos declarados, filtra por `conversion_method = 'DECLARED'`. Las conversiones de masa conservan los precios publicados y dejan sin calcular los precios por kg ausentes. El [ADR 0005](docs/adr/0005-recuperacion-pesos.md) detalla los umbrales de `[weight_recovery]` y la auditoría por precio.
 
 Antes de calcular promedios se unifican, entre otras, las etiquetas CAJAS con CAJA, GAVETAS con GAVETA y UNITARIO con UNIDAD. El contenido del envase y los pesos aproximados distinguen presentaciones. Por ejemplo, SACO APROX. 32.2 LB y SACO APROX. 32.21 LB conservan identificadores distintos. Si falta la presentación, la dimensión usa SIN ESPECIFICAR sin inferir un peso, un envase o un precio.
 

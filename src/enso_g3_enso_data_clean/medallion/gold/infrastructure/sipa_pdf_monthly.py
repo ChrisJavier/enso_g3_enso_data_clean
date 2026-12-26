@@ -36,7 +36,8 @@ def load_pdf_monthly_prices(database: Path, catalog_year: int):
             if province not in provinces:
                 raise ValueError(f"Provincia del boletín ausente en INEC {catalog_year}: {province}")
             db.execute("INSERT INTO pdf_monthly VALUES (?,?,?,?,?)",
-                       (periods[year,month], provinces[province], resolve(product), resolve_pack(package), float(price)))
+                       (periods[year,month], provinces[province], resolve(product),
+                        resolve_pack(package, prefix="SIPA_PDF"), float(price)))
         db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_dom_sipa_pdf_monthly
             ON dom_market_prices(time_id,province_code,product_id,packaging_id) WHERE prefix='SIPA_PDF'""")
         counts["insertados_o_actualizados"] = db.execute("""

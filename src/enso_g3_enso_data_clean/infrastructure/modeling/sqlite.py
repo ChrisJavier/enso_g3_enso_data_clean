@@ -86,6 +86,9 @@ class SQLiteForecastData:
                 name = canonical_market_name(name)
             product = normalize_product(series.product) if "dom_dim_product" in source else series.product
             package = normalize_packaging(series.packaging) if "dom_dim_packaging" in source else series.packaging
+            if package in ("KG", "LIBRA") and "dom_dim_packaging" in source:
+                if any(row[1] == "weight_kg" for row in connection.execute("PRAGMA table_info(dom_dim_packaging)")):
+                    package = "VENTA POR PESO"
             return connection.execute(
                 f"""
                 SELECT time_id, avg_price_usd_per_kg

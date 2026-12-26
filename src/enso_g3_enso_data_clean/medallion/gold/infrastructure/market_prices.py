@@ -22,9 +22,12 @@ from enso_g3_enso_data_clean.medallion.gold.domain.market_price_dimensions impor
 )
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import MarketPrice, normalize_prefix
 
-PRICE_COLUMNS = tuple(field.name for field in fields(MarketPriceFact))
+PRICE_COLUMNS = tuple(field.name for field in fields(MarketPriceFact)
+                      if field.name not in {"quantity", "unit_of_measure"})
 STORAGE_NAMES = {"market_name": "market_id", "prod_name": "product_id", "packaging": "packaging_id"}
 COLUMNS_SQL = ", ".join(STORAGE_NAMES.get(name, name) for name in PRICE_COLUMNS)
+# La sincronización compara la presentación de origen, incluso tras una imputación.
+SOURCE_COLUMNS_SQL = COLUMNS_SQL.replace("packaging_id", "COALESCE(source_packaging_id, packaging_id)")
 VALUES_SQL = ", ".join("?" for _ in PRICE_COLUMNS)
 
 
@@ -37,7 +40,7 @@ def price_encoder(db):
         values = vars(fact).copy()
         values["market_name"] = market(fact.market_name, fact.catalog_year, fact.province_code)
         values["prod_name"] = product(fact.prod_name)
-        values["packaging"] = packaging(fact.packaging)
+        values["packaging"] = packaging(fact.packaging, fact.quantity, fact.unit_of_measure, fact.prefix)
         return tuple(values[field] for field in PRICE_COLUMNS)
     return encode
 
@@ -95,6 +98,15 @@ def create_market_prices_table(database: Path) -> None:
             _create_market_prices_schema(connection)
 
 
+RECOVERY_COLUMNS = {
+    "source_packaging_id": "INTEGER REFERENCES dom_dim_packaging(packaging_id)",
+    "confidence_score": "REAL CHECK (confidence_score BETWEEN 0 AND 1)",
+    "reference_count": "INTEGER CHECK (reference_count >= 0)",
+    "reference_last_month": "INTEGER",
+    "reference_source": "TEXT",
+}
+
+
 def _create_market_prices_schema(connection: Connection) -> None:
     connection.execute(
         """
@@ -109,8 +121,6 @@ def _create_market_prices_schema(connection: Connection) -> None:
             canton_code TEXT,
             product_id INTEGER REFERENCES dom_dim_product(product_id),
             packaging_id INTEGER NOT NULL REFERENCES dom_dim_packaging(packaging_id),
-            quantity REAL,
-            unit_of_measure TEXT,
             avg_price_usd REAL,
             avg_price_usd_per_kg REAL,
             FOREIGN KEY (catalog_year, province_code)
@@ -122,15 +132,24 @@ def _create_market_prices_schema(connection: Connection) -> None:
         )
         """
     )
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(dom_market_prices)")}
+    if not RECOVERY_COLUMNS.keys() <= columns:
+        connection.execute("DROP VIEW IF EXISTS dom_market_prices_detail")
+        for name, definition in RECOVERY_COLUMNS.items():
+            if name not in columns:
+                connection.execute(f"ALTER TABLE dom_market_prices ADD COLUMN {name} {definition}")
     connection.execute(
         """
         CREATE VIEW IF NOT EXISTS dom_market_prices_detail AS
         SELECT prices.id, time.year, time.month, prices.market_type, market.market_name,
                prices.prefix, province.province_name AS province, canton.canton_name AS canton,
-               product.prod_name, pack.packaging, prices.quantity, prices.unit_of_measure,
+               product.prod_name, pack.packaging, pack.quantity, pack.unit_of_measure,
                prices.avg_price_usd, prices.avg_price_usd_per_kg,
                prices.time_id, prices.catalog_year, prices.province_code, prices.canton_code, prices.market_id,
-               prices.product_id, prices.packaging_id
+               prices.product_id, prices.packaging_id, pack.weight_kg, pack.weight_lb,
+               pack.unit_count, pack.conversion_method, pack.is_approximate,
+               prices.source_packaging_id, prices.confidence_score, prices.reference_count,
+               prices.reference_last_month, prices.reference_source
         FROM dom_market_prices AS prices
         LEFT JOIN dom_dim_packaging AS pack USING (packaging_id)
         LEFT JOIN dom_dim_product AS product USING (product_id)
@@ -219,7 +238,7 @@ def insert_market_prices(
             incoming[encode(record)] += 1
         existing = Counter(
             connection.execute(
-                f"SELECT {COLUMNS_SQL} FROM dom_market_prices WHERE prefix = ?",
+                f"SELECT {SOURCE_COLUMNS_SQL} FROM dom_market_prices WHERE prefix = ?",
                 (prefix,),
             )
         )
@@ -236,7 +255,7 @@ def sync_monthly_prices(db, prices, dims, prefix, counts):
     encode = price_encoder(db)
     stored = {}
     # Dos grafías históricas pueden compartir ahora la misma clave mensual.
-    for row in db.execute(f"SELECT id,{COLUMNS_SQL} FROM dom_market_prices WHERE prefix=? ORDER BY id DESC", (prefix,)):
+    for row in db.execute(f"SELECT id,{SOURCE_COLUMNS_SQL} FROM dom_market_prices WHERE prefix=? ORDER BY id DESC", (prefix,)):
         stored.setdefault(row[1:-2], []).append((row[0], row[-2:]))
     for price in prices:
         if price.prefix != prefix:

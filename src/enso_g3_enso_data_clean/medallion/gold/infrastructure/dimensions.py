@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from contextlib import ExitStack, closing
 from pathlib import Path
 from sqlite3 import Connection, connect
+from .packaging import create_packaging_dimension
 
 from enso_g3_enso_data_clean.medallion.gold.domain.market_price_dimensions import (
     MarketPriceDimensions,
@@ -37,10 +38,6 @@ def create_domain_dimensions(database: Path) -> None:
                 province_name TEXT NOT NULL,
                 wholesale_market_id INTEGER REFERENCES dom_dim_market(market_id),
                 PRIMARY KEY (catalog_year, province_code)
-            );
-            CREATE TABLE IF NOT EXISTS dom_dim_packaging (
-                packaging_id INTEGER PRIMARY KEY,
-                packaging TEXT NOT NULL UNIQUE CHECK (length(trim(packaging)) > 0 AND packaging=upper(packaging))
             );
             CREATE TABLE IF NOT EXISTS dom_dim_product (
                 product_id INTEGER PRIMARY KEY,
@@ -99,6 +96,7 @@ def create_domain_dimensions(database: Path) -> None:
             """
         )
         connection.execute("BEGIN IMMEDIATE")
+        create_packaging_dimension(connection)
         cols = {r[1] for r in connection.execute("PRAGMA table_info(dom_dim_province)")}
         if "wholesale_market_id" not in cols:
             connection.execute("ALTER TABLE dom_dim_province ADD COLUMN wholesale_market_id INTEGER REFERENCES dom_dim_market(market_id)")
