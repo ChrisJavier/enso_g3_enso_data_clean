@@ -23,6 +23,7 @@ dist/
 /data/raw/src/sipa/xls_sipa_price.xlsx
 /data/raw/src/inec/cge_2025.zip
 /data/raw/src/noaa/roni.txt
+/data/raw/src/noaa/sstoi.indices
 
 # Datos intermedios y bases SQLite locales
 /data/interim/

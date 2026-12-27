@@ -41,6 +41,8 @@ class PredictionApiTests(unittest.TestCase):
             cfg.read("config/modeling.ini", encoding="utf-8")
             cfg["sqlite"]["path"] = str(root / "prices.sqlite")
             cfg["pilot"]["artifact_dir"] = str(root / "model")
+            for selector in ("enso:nino12", "enso:nino34"):
+                cfg[selector]["version"] = "test"
             for name in ("random_forest", "xgboost"):
                 cfg[f"model:{name}"]["trees"] = "4"
             path = root / "config.ini"

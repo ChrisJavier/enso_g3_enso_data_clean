@@ -17,7 +17,7 @@ from enso_g3_enso_data_clean.medallion.gold.infrastructure.dimensions import (
     populate_time_dimension,
     read_market_price_dimensions,
 )
-from enso_g3_enso_data_clean.medallion.gold.infrastructure.enso import populate_enso_dimension
+from enso_g3_enso_data_clean.medallion.gold.infrastructure.enso import populate_enso_dimension, populate_monthly_enso
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.sipa_pdf_monthly import load_pdf_monthly_prices
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.ambato_monthly import load_ambato_monthly_prices
 from enso_g3_enso_data_clean.medallion.gold.infrastructure.quito_monthly import load_quito_monthly_prices
@@ -34,7 +34,7 @@ from enso_g3_enso_data_clean.medallion.bronze.infrastructure.inec_geography impo
     download_geography_catalog,
     read_geography_catalog,
 )
-from enso_g3_enso_data_clean.medallion.bronze.infrastructure.noaa_enso import download_roni, read_roni
+from enso_g3_enso_data_clean.medallion.bronze.infrastructure.noaa_enso import download_noaa, download_roni, read_monthly, read_roni
 from enso_g3_enso_data_clean.medallion.bronze.infrastructure.inec_reports import load_inec_reports_bronze
 from enso_g3_enso_data_clean.medallion.silver.infrastructure.inec_reports import load_inec_reports_tool
 from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sipa import (
@@ -53,7 +53,7 @@ from enso_g3_enso_data_clean.medallion.bronze.infrastructure.sqlite import (
 from enso_g3_enso_data_clean.medallion.silver.infrastructure.inec_geography import (
     load_inec_geography_tool,
 )
-from enso_g3_enso_data_clean.medallion.silver.infrastructure.noaa_enso import load_roni_tool
+from enso_g3_enso_data_clean.medallion.silver.infrastructure.noaa_enso import load_monthly_tool, load_roni_tool
 from enso_g3_enso_data_clean.medallion.silver.infrastructure.sipa_pdf import load_sipa_pdf_tool
 from enso_g3_enso_data_clean.medallion.silver.infrastructure.sipa import (
     create_sipa_tool_table,
@@ -220,6 +220,17 @@ def populate_noaa_enso(database: Path) -> None:
         "Domain | fuente: %s | índice: %s | registros totales: %d | cambios: %d",
         settings["source"], settings["index_name"], len(raw_file.records), changed,
     )
+    monthly = config["monthly"]
+    path = Path(monthly["archive"])
+    download_noaa(monthly["url"], path, read_monthly)
+    raw = read_monthly(path)
+    bronze = insert_raw_file(database, raw)
+    silver = load_monthly_tool(database, raw.file_id)
+    names = monthly["nino12"], monthly["nino34"]
+    changed = populate_monthly_enso(database, raw.file_id, source=monthly["source"],
+                                    series_version=monthly["series_version"], names=names)
+    LOGGER.info("NOAA %s | meses: %d | nuevos Bronce: %d | nuevos Plata: %d | cambios Oro: %d",
+                names, len(raw.records), bronze, silver, changed)
 
 
 def main(database: Path | None = None) -> None:

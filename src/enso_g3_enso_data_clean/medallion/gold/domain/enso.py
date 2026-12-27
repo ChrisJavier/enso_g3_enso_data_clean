@@ -1,4 +1,4 @@
-"""Normalización de las temporadas y fases históricas del RONI."""
+"""Normalización de temporadas RONI y anomalías mensuales del Pacífico."""
 
 from calendar import monthrange
 from collections.abc import Iterable
@@ -7,6 +7,7 @@ from itertools import groupby, pairwise
 
 from enso_g3_enso_data_clean.medallion.gold.domain.market_prices import (
     normalize_decimal,
+    normalize_month,
     normalize_text,
     normalize_year,
 )
@@ -26,6 +27,27 @@ class EnsoObservation:
     def time_id(self) -> int:
         year, month_index = divmod(self.month_position, 12)
         return year * 100 + month_index + 1
+
+
+def normalize_monthly(rows):
+    """Usa solo anomalías mensuales. Las temperaturas absolutas permanecen en Bronce."""
+    months = {}
+    for raw_year, raw_month, raw12, raw34 in rows:
+        year, month = normalize_year(raw_year), normalize_month(raw_month)
+        anomalies = normalize_decimal(raw12), normalize_decimal(raw34)
+        if not year or not month or any(a is None or abs(a) >= 90 for a in anomalies):
+            raise ValueError(f"Mes o anomalía NOAA inválida en {raw_year}-{raw_month}.")
+        position = year * 12 + month - 1
+        if position in months:
+            raise ValueError(f"Mes NOAA duplicado en {year}-{month}.")
+        next_year, next_index = divmod(position + 1, 12)
+        # CPC actualiza aproximadamente el día 10. Se estima el cierre del mes siguiente.
+        available = f"{next_year:04d}-{next_index + 1:02d}-{monthrange(next_year, next_index + 1)[1]}"
+        months[position] = (year * 100 + month, f"{year:04d}-{month:02d}-01",
+                            f"{year:04d}-{month:02d}-{monthrange(year, month)[1]}", available, anomalies)
+    if not months or len(months) != max(months) - min(months) + 1:
+        raise ValueError("La serie mensual NOAA está vacía o contiene discontinuidades.")
+    return months
 
 
 def normalize_roni(rows: Iterable[tuple[str, str, str]]) -> list[EnsoObservation]:

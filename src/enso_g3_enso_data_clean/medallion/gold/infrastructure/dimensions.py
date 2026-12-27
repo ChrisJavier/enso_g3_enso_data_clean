@@ -89,6 +89,7 @@ def create_domain_dimensions(database: Path) -> None:
                 window_start TEXT NOT NULL,
                 window_end TEXT NOT NULL,
                 available_on TEXT,
+                availability_method TEXT,
                 UNIQUE (time_id, source, index_name, region, series_version),
                 CHECK (window_start <= window_end)
             );
@@ -96,6 +97,8 @@ def create_domain_dimensions(database: Path) -> None:
             """
         )
         connection.execute("BEGIN IMMEDIATE")
+        if "availability_method" not in {r[1] for r in connection.execute("PRAGMA table_info(dom_dim_enso)")}:
+            connection.execute("ALTER TABLE dom_dim_enso ADD COLUMN availability_method TEXT")
         create_packaging_dimension(connection)
         cols = {r[1] for r in connection.execute("PRAGMA table_info(dom_dim_province)")}
         if "wholesale_market_id" not in cols:

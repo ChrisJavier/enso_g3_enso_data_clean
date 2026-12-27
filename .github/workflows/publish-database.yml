@@ -84,7 +84,7 @@ jobs:
 
           tables = (
               "raw_files", "raw_records", "tool_sipa_prices",
-              "tool_inec_geography", "tool_noaa_roni", "dom_market_prices", "dom_dim_market", "dom_dim_product",
+              "tool_inec_geography", "tool_noaa_roni", "tool_noaa_sstoi", "dom_market_prices", "dom_dim_market", "dom_dim_product",
               "dom_dim_packaging", "dom_dim_time", "dom_dim_province", "dom_dim_canton",
               "dom_dim_parish", "dom_dim_enso",
           )
@@ -98,6 +98,18 @@ jobs:
                   if not count:
                       raise SystemExit(f"La tabla {table} está vacía.")
                   print(f"{table}: {count} filas")
+              models = ConfigParser(interpolation=None)
+              models.read("config/modeling.ini", encoding="utf-8")
+              months = db.execute("SELECT COUNT(*) FROM tool_noaa_sstoi").fetchone()[0]
+              for key in ("enso:nino12", "enso:nino34"):
+                  selector = models[key]
+                  count = db.execute("""
+                      SELECT COUNT(*) FROM dom_dim_enso
+                      WHERE source=? AND index_name=? AND region=? AND series_version=?
+                        AND anomaly_celsius IS NOT NULL AND available_on > window_end
+                  """, tuple(selector[k] for k in ("source", "index_name", "region", "version"))).fetchone()[0]
+                  if count != months:
+                      raise SystemExit(f"{key} contiene {count} de {months} meses.")
               if config.has_section("sipa_pdf"):
                   expected = db.execute("""
                       SELECT COUNT(*) FROM raw_records AS r JOIN raw_files AS f USING (file_id)
@@ -152,5 +164,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Base SQLite $tag" \
-            --notes "Base medallón de precios SIPA, geografía INEC e índice RONI de NOAA CPC. Commit: $GITHUB_SHA." \
+            --notes "Base medallón de precios, geografía INEC, RONI y anomalías Niño 1+2 y 3.4 de NOAA CPC. Disponibilidad mensual estimada. Commit: $GITHUB_SHA." \
             --latest

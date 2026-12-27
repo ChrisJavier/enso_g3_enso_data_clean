@@ -300,11 +300,21 @@ Consulta los [resultados de los modelos de la API](docs/resultados-modelos-api.m
 para ver la cobertura del corte, el error histórico por mercado y los precios
 que devuelven los modelos guardados.
 
-El perfil `paired` necesita observaciones versionadas de Niño 1+2 y Niño 3.4
-con fechas de disponibilidad. Solo usa observaciones cuya ventana terminó y
-que se publicaron antes del corte o ese mismo día. Ante la falta de cobertura
-reporta los cortes omitidos. La base actual contiene RONI y aún requiere cargar
-los dos índices mensuales del anteproyecto.
+### Indicadores climáticos
+
+El pipeline conserva RONI y descarga las [anomalías mensuales de NOAA CPC](https://www.cpc.ncep.noaa.gov/data/indices/sstoi.indices)
+desde 1982. El archivo OISSTv2.1 usa el periodo de referencia 1991–2020. Bronce guarda las cuatro regiones,
+`tool_noaa_sstoi` extrae ambas columnas de anomalía y `dom_dim_enso` registra una observación por región y mes.
+El perfil `paired` y la API usan Niño 1+2 y Niño 3.4 con rezagos de uno y dos meses.
+Configura la fuente en `config/enso.ini` y la selección de series en `config/modeling.ini`.
+Para refrescar el archivo local, mueve `data/raw/src/noaa/sstoi.indices` fuera de la carpeta antes de ejecutar el pipeline.
+
+NOAA [indica una actualización aproximada el día 10](https://www.cpc.ncep.noaa.gov/data/indices/Readme.index.shtml).
+El archivo histórico omite las fechas de publicación y puede contener revisiones. Usamos el último día del mes
+siguiente como disponibilidad estimada (`availability_method = ESTIMATED_NEXT_MONTH_END`).
+Por ejemplo, para pronosticar noviembre con corte en octubre se usan septiembre y agosto.
+Las pruebas históricas con estas series son retrospectivas. No garantizan reproducir la versión publicada en cada fecha.
+La clasificación de fases se conserva únicamente para RONI.
 
 # Ejecucion
 
